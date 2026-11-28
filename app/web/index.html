@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Practise a viva, talk or interview out loud. Your AI audience asks the questions. 40 free credits.">
+  <meta name="theme-color" content="#0b1326">
+
+  <!-- Link previews: WhatsApp, iMessage, Telegram, X, LinkedIn… -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Plico">
+  <meta property="og:url" content="https://plico.live/">
+  <meta property="og:title" content="Plico · Practise in front of an audience">
+  <meta property="og:description" content="Practise a viva, talk or interview out loud. Your AI audience asks the questions. 40 free credits.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Plico · Practise in front of an audience">
+  <meta name="twitter:description" content="Practise a viva, talk or interview out loud. Your AI audience asks the questions. 40 free credits.">
+
+  <!--
+    Uncomment the tag below to lay the app out underneath the parts of the
+    screen that the device obstructs, such as a display cutout, the rounded
+    corners of the screen, or a home indicator.
+
+    Without it, the browser keeps the app clear of them, and `SafeArea` and
+    `MediaQuery.paddingOf` report no padding. With it, the app covers the whole
+    screen, and it is up to the app to keep its own content out of the way,
+    which is what `SafeArea` is for.
+  -->
+  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Plico">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png?v=2">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png?v=2"/>
+
+  <title>Plico · Practise in front of an audience</title>
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+  <!-- Readable without JavaScript (search engines, payment-provider checks), and the
+       loading screen for everyone else. Removed when the app draws its first frame. -->
+  <main id="static-site" style="max-width:720px;margin:0 auto;padding:48px 20px;color:#cbd5e1;font:16px/1.6 -apple-system,'Segoe UI',Roboto,sans-serif">
+    <h1 style="color:#f8fafc;font-size:34px;margin:0 0 6px">Plico</h1>
+    <p style="font-size:19px;color:#f8fafc;margin:0 0 18px">Practise in front of an audience.</p>
+    <p>Rehearse a viva, a presentation or an interview on a voice call with an AI audience, in English, Hindi or Hinglish.
+    They listen, raise their hands and ask what a real room would ask. Get caught out here, not on the day.</p>
+    <h2 style="color:#f8fafc;font-size:20px;margin:28px 0 8px">Made for</h2>
+    <ul>
+      <li>Students before a viva or project presentation</li>
+      <li>Job seekers rehearsing interview answers</li>
+      <li>Teachers preparing a demo class</li>
+      <li>Anyone with a talk, pitch or speech coming up</li>
+    </ul>
+    <h2 style="color:#f8fafc;font-size:20px;margin:28px 0 8px">How it works</h2>
+    <ol>
+      <li>Say what you're practising: a viva topic, a talk, an interview answer.</li>
+      <li>Say it out loud, or type it, to your AI audience.</li>
+      <li>Answer their questions. Your report shows what you handled and what needs more work.</li>
+    </ol>
+    <h2 style="color:#f8fafc;font-size:20px;margin:28px 0 8px">Pricing</h2>
+    <p>New accounts get free credits to start. After that, buy credit packs (prices include all taxes):</p>
+    <ul>
+      <li>30 credits: ₹49</li>
+      <li>90 credits: ₹99</li>
+      <li>200 credits: ₹199</li>
+    </ul>
+    <p>Pay with UPI, cards, net banking or wallets, through Razorpay.</p>
+    <p style="font-size:14px;color:#94a3b8;margin-top:28px">
+      <a href="/terms.html" style="color:#ffc174">Terms</a> ·
+      <a href="/privacy.html" style="color:#ffc174">Privacy</a> ·
+      <a href="/refunds.html" style="color:#ffc174">Cancellation &amp; refunds</a> ·
+      <a href="/shipping.html" style="color:#ffc174">Shipping &amp; delivery</a> ·
+      <a href="/contact.html" style="color:#ffc174">Contact</a>
+    </p>
+    <p style="font-size:14px;color:#94a3b8">Plico is run by Noble LLM Studio, B-442, Pocket B, Sarita Vihar, South Delhi, Delhi, India 110076.
+      Email: <a href="mailto:nihalgupta11213@gmail.com" style="color:#ffc174">nihalgupta11213@gmail.com</a> · Phone: +91 99107 19597</p>
+    <p style="font-size:14px;color:#94a3b8">Loading the app…</p>
+  </main>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('static-site');
+      if (el) el.remove();
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
