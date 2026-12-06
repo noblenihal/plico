@@ -73,11 +73,16 @@ function gcloudToken(configuration: string): Promise<string> {
 }
 
 export async function accessToken(): Promise<string> {
-  if (cached && cached.expires > Date.now() + 60_000) return cached.token;
   try {
-    const token = config.gcloudConfig
-      ? await gcloudToken(config.gcloudConfig)
-      : ((await googleAuth.getAccessToken()) ?? "");
+    // On Cloud Run, GoogleAuth caches the token and refreshes it before it expires. Caching it again
+    // here for a fixed 45 minutes served expired tokens, and every live call failed until a restart.
+    if (!config.gcloudConfig) {
+      const token = (await googleAuth.getAccessToken()) ?? "";
+      if (!token) throw new Error("empty token");
+      return token;
+    }
+    if (cached && cached.expires > Date.now() + 60_000) return cached.token;
+    const token = await gcloudToken(config.gcloudConfig);
     if (!token) throw new Error("empty token");
     cached = { token, expires: Date.now() + 45 * 60_000 };
     return token;
