@@ -83,8 +83,11 @@
   padding-block: var(--space-xl) var(--space-2xl);
 }
 
+.hero-copy { container-type: inline-size; }
+
 .hero h1 {
-  font-size: var(--text-display);
+  /* "conversations" is about 6.84em wide: cap the size so it never breaks mid-word in its column. */
+  font-size: min(var(--text-display), 14cqi);
   line-height: 1.04;
   letter-spacing: var(--tracking-display);
   max-width: 13ch;
