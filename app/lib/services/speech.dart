@@ -54,7 +54,7 @@ class Speech extends ChangeNotifier {
       available = false;
     }
     if (!available) {
-      error = "Your microphone isn't available here. Switch \"You\" to Text to type instead.";
+      error = "Your microphone isn't available here. Type the role instead.";
     }
     notifyListeners();
     return available;
@@ -176,7 +176,7 @@ class Speech extends ChangeNotifier {
     final msg = e.errorMsg.toLowerCase();
     if (msg.contains('permission') || msg.contains('not-allowed') || msg.contains('not_allowed')) {
       listening = false;
-      error = 'Microphone permission was denied. Allow it in settings, or switch "You" to Text.';
+      error = 'Microphone access is blocked. Allow it in your browser, or type the role.';
       notifyListeners();
     }
     // Timeouts and "no speech" are normal during pauses. Restart in case no status

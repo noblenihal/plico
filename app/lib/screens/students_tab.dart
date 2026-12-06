@@ -24,7 +24,7 @@ class StudentsTab extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('Your audience', style: sans(size: isWide(context) ? 30 : 24, weight: FontWeight.w600)),
+              Text('Your panel', style: sans(size: isWide(context) ? 30 : 24, weight: FontWeight.w600)),
               const SizedBox(width: 10),
               Text('${app.roster.length} of $maxStudents', style: sans(size: 14, color: C.subtle)),
               const Spacer(),
@@ -33,8 +33,8 @@ class StudentsTab extends StatelessWidget {
                   final ok = await showDialog<bool>(
                     context: context,
                     builder: (ctx) => AlertDialog(
-                      title: const Text('Reset your audience?'),
-                      content: const Text('Every name, photo, voice and personality goes back to the default cast.'),
+                      title: const Text('Reset your panel?'),
+                      content: const Text('Every name, photo, voice and personality goes back to the default panel.'),
                       actions: [
                         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
                         TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Reset')),
@@ -50,11 +50,13 @@ class StudentsTab extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Each person catches a different way an answer can fall short. Tap one to change who they are, '
-            'how they sound or their photo.',
+            'The first interviewer leads and asks the opening question. Tap anyone to change who they are, '
+            'how they interview, how they sound or their photo.',
             style: sans(size: 14, color: C.subtle),
           ),
           const SizedBox(height: 20),
+          const _Presets(),
+          const SizedBox(height: 28),
           Wrap(
             spacing: 12,
             runSpacing: 10,
@@ -87,7 +89,7 @@ class StudentsTab extends StatelessWidget {
                                 spacing: 6,
                                 runSpacing: 6,
                                 children: [
-                                  _Tag(s.style.label, C.amberLight),
+                                  _Tag(s.roleLabel, C.amberLight),
                                   _Tag(s.strictness.label, C.subtle),
                                   _Tag(s.voice, C.sky),
                                 ],
@@ -101,6 +103,15 @@ class StudentsTab extends StatelessWidget {
                           onSelected: (v) {
                             if (v == 'edit') {
                               Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => StudentEditor(student: s)));
+                            } else if (v == 'solo') {
+                              final before = app.usePreset(PanelPreset('solo', 'One-on-one', '', [s]));
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                persist: false,
+                                showCloseIcon: true,
+                                duration: const Duration(seconds: 5),
+                                content: Text('Just ${s.name} now: a one-on-one interview.'),
+                                action: SnackBarAction(label: 'Undo', onPressed: () => app.restoreRoster(before)),
+                              ));
                             } else {
                               confirmRemoveStudent(context, s);
                             }
@@ -108,9 +119,14 @@ class StudentsTab extends StatelessWidget {
                           itemBuilder: (_) => [
                             const PopupMenuItem(value: 'edit', child: Text('Edit')),
                             PopupMenuItem(
+                              value: 'solo',
+                              enabled: app.roster.length > 1,
+                              child: Text('Interview with only ${s.name}'),
+                            ),
+                            PopupMenuItem(
                               value: 'remove',
                               enabled: app.roster.length > 1,
-                              child: const Text('Remove from audience'),
+                              child: const Text('Remove from panel'),
                             ),
                           ],
                         ),
@@ -146,8 +162,8 @@ Future<bool> confirmRemoveStudent(BuildContext context, Student s) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text('Remove ${s.name} from your audience?'),
-      content: const Text('You can add people back any time, or reset to the default audience.'),
+      title: Text('Remove ${s.name} from your panel?'),
+      content: const Text('You can add interviewers back any time, or reset to the default panel.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
         TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
@@ -180,7 +196,7 @@ class _AddCard extends StatelessWidget {
               children: [
                 const Icon(Icons.person_add_alt_1_outlined, color: C.amber),
                 const SizedBox(width: 10),
-                Text('Add someone', style: sans(size: 15, weight: FontWeight.w600, color: C.amber)),
+                Text('Add an interviewer', style: sans(size: 15, weight: FontWeight.w600, color: C.amber)),
               ],
             ),
           ),
@@ -252,7 +268,7 @@ class _StudentEditorState extends State<StudentEditor> {
       if (!mounted) return;
       if (bytes.length > 700 * 1024) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('That photo is too large. Try another one.')),
+          const SnackBar(persist: false,showCloseIcon: true,duration: const Duration(seconds: 5),content: Text('That photo is too large. Try another one.')),
         );
         return;
       }
@@ -260,7 +276,7 @@ class _StudentEditorState extends State<StudentEditor> {
       setState(() => _s = _s.copyWith(portrait: 'data:$mime;base64,${base64Encode(bytes)}'));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't open your photos.")));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(persist: false,showCloseIcon: true,duration: const Duration(seconds: 5),content: Text("Couldn't open your photos.")));
     }
   }
 
@@ -271,12 +287,12 @@ class _StudentEditorState extends State<StudentEditor> {
     final s = _current;
     setState(() => _previewing = true);
     final voice = _voice ??= Voice(app.api, (c) => app.setBalance(c.balance));
-    final ok = await voice.speak("Hi, I'm ${s.name}. I'll be in your audience today.", s);
+    final ok = await voice.speak("Hi, I'm ${s.name}. I'll be on your panel today.", s);
     if (!mounted) return;
     setState(() => _previewing = false);
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Couldn't play the voice preview.")),
+        const SnackBar(persist: false,showCloseIcon: true,duration: const Duration(seconds: 5),content: Text("Couldn't play the voice preview.")),
       );
     }
   }
@@ -288,7 +304,7 @@ class _StudentEditorState extends State<StudentEditor> {
       appBar: AppBar(
         backgroundColor: C.background,
         title: Text(
-          widget.isNew ? 'New audience member' : 'Edit ${widget.student.name}',
+          widget.isNew ? 'New interviewer' : 'Edit ${widget.student.name}',
           style: sans(size: 18, weight: FontWeight.w600),
         ),
         actions: [
@@ -330,7 +346,7 @@ class _StudentEditorState extends State<StudentEditor> {
                           shape: BoxShape.circle,
                           border: Border.all(color: C.background, width: 3),
                         ),
-                        child: const Icon(Icons.photo_camera_outlined, size: 18, color: Color(0xFF2A1700)),
+                        child: const Icon(Icons.photo_camera_outlined, size: 18, color: C.onAmber),
                       ),
                     ),
                   ],
@@ -358,7 +374,7 @@ class _StudentEditorState extends State<StudentEditor> {
           ),
           const SizedBox(height: 14),
           _Field(label: 'Name', controller: _name),
-          _Field(label: 'Who they are', controller: _background, hint: 'e.g. a Class 8 student, an interviewer, a senior engineer'),
+          _Field(label: 'Who they are', controller: _background, hint: 'e.g. an HR partner at a bank, a startup founder'),
           const SizedBox(height: 8),
           SectionLabel(
             'Voice',
@@ -404,7 +420,7 @@ class _StudentEditorState extends State<StudentEditor> {
             _Field(
               label: 'Describe how they question',
               controller: _custom,
-              hint: 'e.g. a nervous first-year who is scared of maths',
+              hint: 'e.g. friendly, but asks for numbers every time',
               maxLines: 3,
             ),
           const SizedBox(height: 16),
@@ -436,7 +452,7 @@ class _StudentEditorState extends State<StudentEditor> {
           Segmented<Lang?>(
             values: const [null, ...Lang.values],
             selected: _s.language,
-            label: (v) => v?.label ?? 'Class',
+            label: (v) => v?.label ?? 'Same as the interview',
             dense: true,
             onChanged: (v) => setState(
               () => _s = v == null ? _s.copyWith(clearLanguage: true) : _s.copyWith(language: v),
@@ -456,7 +472,7 @@ class _StudentEditorState extends State<StudentEditor> {
                 minimumSize: const Size.fromHeight(48),
               ),
               icon: const Icon(Icons.person_remove_outlined),
-              label: Text('Remove ${widget.student.name} from the audience'),
+              label: Text('Remove ${widget.student.name} from the panel'),
             ),
           ],
         ],
@@ -502,4 +518,116 @@ class _Field extends StatelessWidget {
 
   // `label` is shadowed by the field above.
   TextStyle label_(BuildContext _) => sans(size: 12, weight: FontWeight.w600, color: C.subtle, spacing: 1.2);
+}
+
+
+/// Ready-made panels: interviewer personalities to practise with.
+class _Presets extends StatelessWidget {
+  const _Presets();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final current = app.roster.map((s) => s.id).join(',');
+    final wide = isWide(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Ready-made panels', style: sans(size: 18, weight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        Text('Pick one to interview with. You can still edit anyone on it.', style: sans(size: 14, color: C.subtle)),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final preset in panelPresets)
+              SizedBox(
+                width: wide ? 300 : double.infinity,
+                child: _PresetCard(
+                  preset: preset,
+                  inUse: preset.members.map((s) => s.id).join(',') == current,
+                  onUse: () {
+                    final before = app.usePreset(preset);
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      persist: false,
+                      showCloseIcon: true,
+                      duration: const Duration(seconds: 5),
+                      content: Text('${preset.name} is your panel now.'),
+                      action: SnackBarAction(label: 'Undo', onPressed: () => app.restoreRoster(before)),
+                    ));
+                  },
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _PresetCard extends StatelessWidget {
+  const _PresetCard({required this.preset, required this.inUse, required this.onUse});
+  final PanelPreset preset;
+  final bool inUse;
+  final VoidCallback onUse;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = 36.0;
+    final faces = preset.members.take(4).toList();
+    return Material(
+      color: C.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(R.lg),
+        side: BorderSide(color: inUse ? C.amber : C.border),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(R.lg),
+        onTap: inUse ? null : onUse,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: size + (faces.length - 1) * (size * 0.62),
+                    height: size,
+                    child: Stack(
+                      children: [
+                        for (var i = 0; i < faces.length; i++)
+                          Positioned(
+                            left: i * size * 0.62,
+                            child: Container(
+                              width: size,
+                              height: size,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: C.surface1, width: 2),
+                                image: DecorationImage(image: AssetImage(faces[i].portrait), fit: BoxFit.cover),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  if (inUse)
+                    Text('In use', style: label(color: C.amber))
+                  else
+                    Text('Use panel', style: label(color: C.text)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(preset.name, style: sans(size: 16, weight: FontWeight.w600)),
+              const SizedBox(height: 2),
+              Text(preset.blurb, style: sans(size: 13, color: C.subtle, height: 1.35)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

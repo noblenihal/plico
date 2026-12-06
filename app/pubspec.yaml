@@ -48,6 +48,7 @@ dependencies:
   url_launcher: ^6.3.3
   record: ^7.2.0
   razorpay_flutter: ^1.4.7
+  file_picker: ^13.4.1
 
 dev_dependencies:
   flutter_test:
@@ -78,7 +79,9 @@ flutter:
 
   assets:
     - assets/portraits/
+    - assets/portraits/wide/
     - assets/brand/mark.png
+    - assets/mascot/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

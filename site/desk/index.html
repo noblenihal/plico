@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plico desk</title>
+<meta name="robots" content="noindex">
+<style>
+:root { --bg:#0b1326; --card:#121b33; --line:#25304e; --ink:#f1eee5; --sub:#a9b1c4; --amber:#f5a64a; --coral:#e8704a; --green:#2bb57a; --red:#e05555; --sky:#7fb2ff; }
+* { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+header h1 { margin: 0; font-size: 22px; }
+header .centre { color: var(--sub); }
+.sample { background: #f5a64a22; color: var(--amber); border-radius: 999px; padding: 2px 10px; font-size: 12.5px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; min-width: 0; }
+.card h2 { margin: 0 0 8px; font-size: 16px; }
+.muted { color: var(--sub); }
+ul.list { list-style: none; margin: 0; padding: 0; }
+ul.list li { padding: 5px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+ul.list li:last-child { border-bottom: 0; }
+.pill { border-radius: 999px; padding: 1px 9px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.ok { background: #2bb57a22; color: var(--green); } .bad { background: #e0555522; color: var(--red); } .warn { background: #f5a64a22; color: var(--amber); }
+button, .btn { font: 600 14px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; border-radius: 999px; padding: 7px 14px; border: 1px solid var(--amber); background: transparent; color: var(--amber); cursor: pointer; }
+button.primary { background: var(--amber); color: #2a1700; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--sub); font-weight: 600; font-size: 13px; }
+tr.click { cursor: pointer; } tr.click:hover td { background: #ffffff08; }
+.scroll { overflow-x: auto; }
+label { display: block; font-size: 13px; color: var(--sub); margin: 10px 0 4px; }
+input, textarea, select { width: 100%; font: 15px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: #0e1630; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+textarea { resize: vertical; }
+.row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.names label { margin: 0; display: inline-flex; align-items: center; gap: 6px; background: #0e1630; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; color: var(--ink); }
+.names input { width: auto; }
+.msg { margin-top: 10px; color: var(--green); min-height: 1.5em; }
+.err { color: var(--red); }
+#gate { max-width: 420px; margin: 60px auto; }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <section id="gate" class="card hidden">
+    <h2>Plico desk</h2>
+    <p class="muted">Enter the desk key to see your centre.</p>
+    <input id="key" type="password" autocomplete="off" aria-label="Desk key">
+    <p><button class="primary" id="enter">Open desk</button></p>
+    <p id="gateErr" class="err"></p>
+  </section>
+
+  <div id="app" class="hidden">
+    <header>
+      <h1>Plico desk</h1><span class="centre" id="centre"></span><span id="sampleTag" class="sample hidden">sample data</span>
+    </header>
+
+    <div class="grid">
+      <section class="card"><h2>Ready</h2><ul class="list" id="ready"></ul></section>
+      <section class="card"><h2>Not ready yet</h2><ul class="list" id="notYet"></ul></section>
+      <section class="card"><h2>Waiting for your approval</h2><ul class="list" id="pending"></ul></section>
+      <section class="card"><h2>Behaviour flags</h2><ul class="list" id="flags"></ul></section>
+    </div>
+
+    <section class="card" style="margin-top:12px">
+      <h2>Assignments</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Check</th><th>Due</th><th>Assigned</th><th>Done</th><th>Passed</th><th>Not yet</th><th>Flagged</th></tr></thead>
+        <tbody id="assignments"></tbody>
+      </table></div>
+      <div id="cohort" class="hidden" style="margin-top:12px">
+        <h2 id="cohortTitle"></h2>
+        <div class="scroll"><table>
+          <thead><tr><th>Trainee</th><th>Status</th><th>Score</th><th>Result</th><th>Flag</th><th>Done</th></tr></thead>
+          <tbody id="cohortRows"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:12px">
+      <h2>Schedule a check</h2>
+      <div class="row2">
+        <div><label for="fTitle">Title</label><input id="fTitle" placeholder="StyleKart drive: practice round"></div>
+        <div><label for="fRole">Role</label><input id="fRole" placeholder="Retail sales associate"></div>
+      </div>
+      <label for="fPurpose">What it's for (the panel sees this)</label>
+      <input id="fPurpose" placeholder="Before Friday's StyleKart drive. Focus on handling refunds and upset customers.">
+      <label for="fQuestions">Questions that must be asked (one per line)</label>
+      <textarea id="fQuestions" rows="4" placeholder="A customer wants a refund without a bill. What do you say?"></textarea>
+      <label for="fMaterial">Material to build the rest from (job description, policy text)</label>
+      <textarea id="fMaterial" rows="3"></textarea>
+      <div class="row2">
+        <div><label for="fLang">Language</label><select id="fLang"><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option><option value="en">English</option></select></div>
+        <div><label for="fMix">Theory or practical</label><select id="fMix"><option value="">Panel decides for the role</option><option value="0">Only theory</option><option value="20">Mostly theory (80/20)</option><option value="50">Half and half</option><option value="80">Mostly practical (20/80)</option><option value="100">Only practical</option></select></div>
+        <div><label for="fPass">Pass score (out of 100)</label><input id="fPass" type="number" min="30" max="100" value="70"></div>
+        <div><label for="fDue">Due</label><input id="fDue" type="datetime-local"></div>
+      </div>
+      <label>Who takes it</label>
+      <label style="display:inline-flex;gap:8px;align-items:center;color:var(--ink)"><input id="fAll" type="checkbox" style="width:auto"> Everyone at the centre</label>
+      <div class="names" id="fNames"></div>
+      <p><button class="primary" id="create">Schedule</button></p>
+      <p class="msg" id="createMsg" role="status"></p>
+    </section>
+  </div>
+</main>
+<script>
+(() => {
+  const K = "plico-desk-key";
+  let key = "";
+  try { key = localStorage.getItem(K) || ""; } catch (e) {}
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const api = async (path, opts = {}) => {
+    const r = await fetch("/api/desk" + path, { ...opts, headers: { "Content-Type": "application/json", "x-desk-key": key } });
+    if (r.status === 401) throw new Error("key");
+    return r.json();
+  };
+  const li = (left, right = "") => `<li><span>${left}</span><span>${right}</span></li>`;
+  const empty = (t) => `<li class="muted">${t}</li>`;
+
+  async function load() {
+    const s = await api("/summary");
+    $("centre").textContent = s.centre?.name || "";
+    $("sampleTag").classList.toggle("hidden", !s.sampleData);
+    $("ready").innerHTML = (s.ready || []).map((p) => li(esc(p.name), `<span class="pill ok">${p.score}</span>`)).join("") || empty("Nobody yet.");
+    $("notYet").innerHTML = (s.notYet || []).map((p) => li(`${esc(p.name)}<br><span class="muted">${esc((p.needsWork || []).join(", "))}</span>`, `<span class="pill warn">${p.score}</span>`)).join("") || empty("Nobody.");
+    $("pending").innerHTML = (s.pendingApprovals || []).map((b) =>
+      li(`${esc(b.trainee)}<br><span class="muted">${esc(b.what)} · ${esc(b.when)}</span>`,
+         `<button data-approve="${esc(b.id)}">Approve</button> <button data-decline="${esc(b.id)}">Decline</button>`)).join("") || empty("Nothing waiting.");
+    $("flags").innerHTML = (s.behaviourFlags || []).map((f) => li(`${esc(f.name)}<br><span class="muted">${esc((f.flags || []).map((x) => x.kind.replace(/_/g, " ") + ": " + x.detail).join("; "))}</span>`, `<span class="pill bad">flag</span>`)).join("") || empty("No flags.");
+    const names = [...(s.ready || []), ...(s.notYet || []), ...(s.noMockYet || [])].map((p) => p.name);
+    $("fNames").innerHTML = names.map((n) => `<label><input type="checkbox" value="${esc(n)}"> ${esc(n)}</label>`).join("");
+    const a = await api("/assignments");
+    $("assignments").innerHTML = (a.assignments || []).map((x) =>
+      `<tr class="click" data-id="${esc(x.id)}" tabindex="0"><td><b>${esc(x.title)}</b><br><span class="muted">${esc(x.role)} · pass ${x.passScore}${x.practical === null || x.practical === undefined ? "" : " · " + x.practical + "% practical"}${x.questions.length ? " · " + x.questions.length + " set questions" : ""}</span></td>
+       <td>${esc(x.due || "-")}</td><td>${x.assigned}</td><td>${x.done}</td><td>${x.passed}</td><td>${x.failed}</td><td>${x.flagged}</td></tr>`).join("")
+      || `<tr><td colspan="7" class="muted">No checks scheduled yet.</td></tr>`;
+  }
+
+  async function cohort(id) {
+    const c = await api("/assignments/" + encodeURIComponent(id));
+    $("cohort").classList.remove("hidden");
+    $("cohortTitle").textContent = c.assignment.title + (c.assignment.due ? " · due " + c.assignment.due : "");
+    $("cohortRows").innerHTML = c.people.map((p) =>
+      `<tr><td>${esc(p.name)}</td><td>${p.status === "done" ? "Done" : "Pending"}</td><td>${p.score ?? "-"}</td>
+       <td>${p.status === "done" ? (p.passed ? '<span class="pill ok">Passed</span>' : '<span class="pill bad">Not yet</span>') : "-"}</td>
+       <td>${p.flagged ? '<span class="pill bad">flag</span>' : ""}</td><td>${esc(p.completedAt || "")}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">Nobody assigned.</td></tr>`;
+  }
+
+  document.addEventListener("click", async (e) => {
+    const t = e.target;
+    if (t.dataset.approve || t.dataset.decline) {
+      await api(`/bookings/${encodeURIComponent(t.dataset.approve || t.dataset.decline)}/${t.dataset.approve ? "approve" : "decline"}`, { method: "POST" });
+      load();
+      return;
+    }
+    const row = t.closest && t.closest("tr.click");
+    if (row) cohort(row.dataset.id);
+  });
+  document.addEventListener("keydown", (e) => {
+    const row = e.target.closest && e.target.closest("tr.click");
+    if (row && e.key === "Enter") cohort(row.dataset.id);
+  });
+
+  $("create").addEventListener("click", async () => {
+    const names = [...document.querySelectorAll("#fNames input:checked")].map((i) => i.value);
+    const due = $("fDue").value ? new Date($("fDue").value).toISOString() : undefined;
+    const body = {
+      title: $("fTitle").value.trim(),
+      role: $("fRole").value.trim(),
+      purpose: $("fPurpose").value.trim(),
+      questions: $("fQuestions").value.split("\n").map((q) => q.trim()).filter((q) => q.length >= 3),
+      material: $("fMaterial").value.trim(),
+      language: $("fLang").value,
+      passScore: Number($("fPass").value) || 70,
+      practical: $("fMix").value === "" ? null : Number($("fMix").value),
+      dueAt: due,
+      everyone: $("fAll").checked,
+      names,
+    };
+    const msg = $("createMsg");
+    msg.classList.remove("err");
+    if (!body.title || !body.role || (!body.everyone && !names.length)) {
+      msg.classList.add("err");
+      msg.textContent = "Add a title, a role, and who takes it.";
+      return;
+    }
+    const r = await api("/assignments", { method: "POST", body: JSON.stringify(body) });
+    if (r.error) { msg.classList.add("err"); msg.textContent = r.error; return; }
+    msg.textContent = "Scheduled for " + (Array.isArray(r.assignedTo) ? r.assignedTo.join(", ") : r.assignedTo) + ". It's on their home screen now.";
+    load();
+  });
+
+  async function open() {
+    try {
+      await load();
+      $("gate").classList.add("hidden");
+      $("app").classList.remove("hidden");
+    } catch (e) {
+      $("app").classList.add("hidden");
+      $("gate").classList.remove("hidden");
+      if (key) $("gateErr").textContent = "That key didn't work.";
+    }
+  }
+  $("enter").addEventListener("click", () => {
+    key = $("key").value.trim();
+    try { localStorage.setItem(K, key); } catch (e) {}
+    open();
+  });
+  open();
+})();
+</script>
+</body>
+</html>

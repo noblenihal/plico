@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -6,13 +8,14 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/interview_list.dart';
 import '../widgets/sheets.dart';
-import 'history_tab.dart';
+import 'reports_tab.dart';
 import 'sign_in_screen.dart';
 import 'students_tab.dart';
 import 'teach_tab.dart';
 
-/// Signed out: the sign-in screen. Signed in: Teach, Students, History —
+/// Signed out: the sign-in screen. Signed in: Practise, Panel, Reports —
 /// a bottom bar on phones, a side rail on wide screens.
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -24,6 +27,62 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int _tab = 0;
   final _teach = GlobalKey<TeachTabState>();
+  final _reports = GlobalKey<ReportsTabState>();
+
+  void _select(int i) {
+    setState(() => _tab = i);
+    if (i == 2) _reports.currentState?.refresh();
+  }
+
+  late final AppState _app;
+
+  @override
+  void initState() {
+    super.initState();
+    _app = context.read<AppState>();
+    _app.tabRequest.addListener(_onTabRequest);
+    _app.onReportDone = _reportDone;
+  }
+
+  @override
+  void dispose() {
+    _app.tabRequest.removeListener(_onTabRequest);
+    if (_app.onReportDone == _reportDone) _app.onReportDone = null;
+    super.dispose();
+  }
+
+  void _onTabRequest() {
+    final t = _app.tabRequest.value;
+    if (t == null || !mounted) return;
+    _app.tabRequest.value = null;
+    _select(t);
+  }
+
+  /// A report finished in the background: say so wherever the candidate is, with a way to open it.
+  void _reportDone(String id, String role, bool ok) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+      duration: const Duration(seconds: 10),
+      behavior: SnackBarBehavior.floating,
+      width: isWide(context) ? 460 : null,
+      content: Text(ok ? 'Your report is ready: $role' : "Couldn't write the report for $role. Try again from Reports."),
+      action: SnackBarAction(
+        label: ok ? 'Open' : 'Reports',
+        textColor: C.amber,
+        onPressed: () {
+          final item = _app.interviews.firstWhere((x) => x['id'] == id, orElse: () => const {});
+          if (ok && item.isNotEmpty) {
+            unawaited(openInterviewReport(context, item));
+          } else {
+            Navigator.of(context).popUntil((r) => r.isFirst);
+            _select(2);
+          }
+        },
+      ),
+    ));
+  }
 
   void _teachAgain(String topic) {
     setState(() => _tab = 0);
@@ -40,8 +99,8 @@ class _ShellState extends State<Shell> {
 
   static const _destinations = [
     (Icons.record_voice_over_outlined, Icons.record_voice_over, 'Practise'),
-    (Icons.groups_outlined, Icons.groups, 'Audience'),
-    (Icons.history, Icons.history, 'History'),
+    (Icons.groups_outlined, Icons.groups, 'Panel'),
+    (Icons.insights_outlined, Icons.insights, 'Reports'),
   ];
 
   @override
@@ -81,9 +140,9 @@ class _ShellState extends State<Shell> {
     final body = IndexedStack(
       index: _tab,
       children: [
-        TeachTab(key: _teach, onViewAll: () => setState(() => _tab = 2)),
+        TeachTab(key: _teach, onViewAll: () => _select(2), onChoosePanel: () => setState(() => _tab = 1)),
         const StudentsTab(),
-        HistoryTab(onTeachAgain: _teachAgain),
+        ReportsTab(key: _reports, onTeachAgain: _teachAgain),
       ],
     );
 
@@ -95,7 +154,7 @@ class _ShellState extends State<Shell> {
             NavigationRail(
               backgroundColor: C.canvas,
               selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
+              onDestinationSelected: _select,
               labelType: NavigationRailLabelType.all,
               indicatorColor: C.surface2,
               selectedIconTheme: const IconThemeData(color: C.amber),
@@ -159,7 +218,7 @@ class _ShellState extends State<Shell> {
         ),
         child: NavigationBar(
           selectedIndex: _tab,
-          onDestinationSelected: (i) => setState(() => _tab = i),
+          onDestinationSelected: _select,
           destinations: [
             for (final d in _destinations)
               NavigationDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),

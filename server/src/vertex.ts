@@ -72,7 +72,7 @@ function gcloudToken(configuration: string): Promise<string> {
   });
 }
 
-async function accessToken(): Promise<string> {
+export async function accessToken(): Promise<string> {
   if (cached && cached.expires > Date.now() + 60_000) return cached.token;
   try {
     const token = config.gcloudConfig
@@ -172,6 +172,10 @@ export async function generateJSON<T>(
     model?: string;
     /** Audio or images sent along with the prompt, base64 encoded. */
     media?: { mimeType: string; data: string }[];
+    /** Files Gemini reads straight from Cloud Storage (gs://…), e.g. an interview recording. */
+    files?: { mimeType: string; fileUri: string }[];
+    /** Output budget; long structured reports need more than the default. */
+    maxOutputTokens?: number;
   },
   tag: CallTag,
 ): Promise<T> {
@@ -184,17 +188,22 @@ export async function generateJSON<T>(
       contents: [
         {
           role: "user",
-          parts: [...(opts.media ?? []).map((m) => ({ inlineData: m })), { text: opts.prompt }],
+          parts: [
+            ...(opts.files ?? []).map((f) => ({ fileData: f })),
+            ...(opts.media ?? []).map((m) => ({ inlineData: m })),
+            { text: opts.prompt },
+          ],
         },
       ],
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: opts.schema,
         temperature: opts.temperature ?? 0.8,
+        ...(opts.maxOutputTokens ? { maxOutputTokens: opts.maxOutputTokens } : {}),
         ...(thinking ? { thinkingConfig: { thinkingLevel: config.thinkingLevel } } : {}),
       },
     },
-    60_000,
+    opts.files?.length ? 180_000 : 60_000,
     tag,
   );
   const text = parts.map((p) => p.text ?? "").join("");

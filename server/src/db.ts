@@ -5,7 +5,7 @@
  * fraction of a credit add up exactly. Every change to a balance is a row in
  * `ledger`, so a balance can always be explained.
  */
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import pg from "pg";
 import { config } from "./config.js";
 
@@ -27,6 +27,16 @@ export async function closeDb() {
 }
 
 export async function migrate(client: pg.Pool = db()) {
+  await migrateBase(client);
+  const { migrateDesk, migrateAssignments, seedSampleCentre } = await import("./desk/store.js");
+  await migrateDesk(client);
+  await migrateAssignments(client);
+  const { migrateEventLog } = await import("./live/eventlog.js");
+  await migrateEventLog(client);
+  await seedSampleCentre();
+}
+
+async function migrateBase(client: pg.Pool) {
   await client.query(`
     create sequence if not exists signup_seq;
 
@@ -67,6 +77,40 @@ export async function migrate(client: pg.Pool = db()) {
       paid_at      timestamptz
     );
     create index if not exists payments_user on payments(user_id, created_at desc);
+
+    -- Live interviews (Gemini Live). The CV and job description are never stored:
+    -- the app sends them again when it reconnects. Audio is never stored.
+    create table if not exists interviews (
+      id             text primary key,
+      user_id        text not null references users(id),
+      role           text not null default '',
+      state          jsonb not null default '{}'::jsonb,
+      resume_handle  text,
+      usd            numeric(12, 6) not null default 0,
+      charged_usd    numeric(12, 6) not null default 0,
+      created_at     timestamptz not null default now(),
+      updated_at     timestamptz not null default now(),
+      ended_at       timestamptz
+    );
+    create index if not exists interviews_user on interviews(user_id, created_at desc);
+    alter table interviews add column if not exists report jsonb;
+    alter table interviews add column if not exists report_status text;
+    alter table interviews add column if not exists feedback jsonb;
+
+    -- Every Live turn's token usage, priced by modality.
+    create table if not exists live_usage (
+      id            bigserial primary key,
+      interview_id  text not null,
+      panelist      text not null default '',
+      text_in       integer not null default 0,
+      audio_in      integer not null default 0,
+      text_out      integer not null default 0,
+      audio_out     integer not null default 0,
+      thinking      integer not null default 0,
+      usd           numeric(12, 6) not null default 0,
+      created_at    timestamptz not null default now()
+    );
+    create index if not exists live_usage_interview on live_usage(interview_id);
 
     -- What people teach and how: one row per step of a class.
     create table if not exists class_events (
@@ -215,6 +259,44 @@ export function newReferralCode(length = 6): string {
 
 export function normaliseCode(code: string): string {
   return code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/** A guest: a new account with its own credits, no email, and no signup number. */
+export async function signInGuest(credits: number): Promise<SignInResult> {
+  const client = await db().connect();
+  try {
+    await client.query("begin");
+    const id = `guest:${randomUUID()}`;
+    let created: User | null = null;
+    for (let attempt = 0; attempt < 5 && !created; attempt++) {
+      try {
+        await client.query("savepoint code");
+        const r = await client.query(
+          `insert into users (id, email, name, picture, referral_code, signup_number)
+           values ($1, $2, 'Guest', '', $3, 0) returning *`,
+          [id, `${id.slice(6)}@guest.plico.live`, newReferralCode()],
+        );
+        created = row(r.rows[0]);
+      } catch (err) {
+        await client.query("rollback to savepoint code");
+        if ((err as { code?: string }).code !== "23505") throw err;
+      }
+    }
+    if (!created) throw new Error("Could not allocate a referral code");
+    const grants: SignInResult["grants"] = [];
+    if (credits > 0) {
+      await grant(client, created.id, credits, "guest_bonus", "guest");
+      grants.push({ kind: "guest_bonus", credits });
+    }
+    const fresh = await client.query("select * from users where id = $1", [created.id]);
+    await client.query("commit");
+    return { user: row(fresh.rows[0]), created: true, grants };
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export interface SignInResult {
@@ -419,4 +501,108 @@ export async function spentTodayUsd(): Promise<number> {
 export async function signupCount(): Promise<number> {
   const r = await db().query("select count(*)::int as n from users");
   return r.rows[0].n;
+}
+
+/* ------------------------------------------------------- live interviews -- */
+
+export async function saveInterview(i: {
+  id: string;
+  userId: string;
+  role: string;
+  state: unknown;
+  resumeHandle: string | null;
+  usd: number;
+  chargedUsd: number;
+  ended?: boolean;
+}) {
+  await db().query(
+    `insert into interviews (id, user_id, role, state, resume_handle, usd, charged_usd, ended_at)
+     values ($1, $2, $3, $4, $5, $6, $7, case when $8 then now() end)
+     on conflict (id) do update set
+       state = excluded.state, resume_handle = excluded.resume_handle, usd = excluded.usd,
+       charged_usd = excluded.charged_usd, updated_at = now(),
+       ended_at = coalesce(interviews.ended_at, excluded.ended_at)`,
+    [i.id, i.userId, i.role, JSON.stringify(i.state), i.resumeHandle, i.usd, i.chargedUsd, i.ended ?? false],
+  );
+}
+
+export async function loadInterview(id: string, userId: string) {
+  const r = await db().query(
+    "select state, resume_handle, usd, charged_usd, ended_at from interviews where id = $1 and user_id = $2",
+    [id, userId],
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    state: row.state as Record<string, unknown>,
+    resumeHandle: (row.resume_handle as string | null) ?? null,
+    usd: Number(row.usd),
+    chargedUsd: Number(row.charged_usd),
+    ended: row.ended_at !== null,
+  };
+}
+
+export async function recordLiveUsage(u: {
+  interviewId: string;
+  panelist: string;
+  textIn: number;
+  audioIn: number;
+  textOut: number;
+  audioOut: number;
+  thinking: number;
+  usd: number;
+}) {
+  await db().query(
+    `insert into live_usage (interview_id, panelist, text_in, audio_in, text_out, audio_out, thinking, usd)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [u.interviewId, u.panelist, u.textIn, u.audioIn, u.textOut, u.audioOut, u.thinking, u.usd],
+  );
+}
+
+export async function saveInterviewReport(id: string, userId: string, report: unknown) {
+  await db().query("update interviews set report = $3 where id = $1 and user_id = $2", [id, userId, JSON.stringify(report)]);
+}
+
+export async function interviewReport(id: string, userId: string) {
+  const r = await db().query("select report from interviews where id = $1 and user_id = $2", [id, userId]);
+  return (r.rows[0]?.report as Record<string, unknown> | null) ?? null;
+}
+
+/** The Reports tab: every live interview, newest first, with its report's status and score. */
+export async function listInterviews(userId: string, limit = 50) {
+  const r = await db().query(
+    `select id, role, created_at, coalesce(ended_at, updated_at) as last_at, report_status,
+            (report->'overall'->>'score') as score, (report->'overall'->>'verdict') as verdict,
+            state->>'lang' as lang,
+            (select count(*) from jsonb_array_elements(coalesce(state->'questions', '[]'::jsonb)) q
+              where q->>'status' in ('answered', 'partly', 'skipped', 'to_learn'))::int as questions
+       from interviews where user_id = $1
+      order by created_at desc limit $2`,
+    [userId, limit],
+  );
+  return r.rows.map((x) => ({
+    id: x.id as string,
+    role: (x.role as string) ?? "",
+    startedAt: (x.created_at as Date).toISOString(),
+    seconds: Math.max(0, Math.round(((x.last_at as Date).getTime() - (x.created_at as Date).getTime()) / 1000)),
+    questions: x.questions as number,
+    lang: (x.lang as string | null) ?? null,
+    report: x.score !== null ? "ready" : ((x.report_status as string | null) ?? "none"),
+    score: x.score !== null ? Number(x.score) : null,
+    verdict: (x.verdict as string | null) ?? null,
+  }));
+}
+
+export async function setReportStatus(id: string, status: string) {
+  await db().query("update interviews set report_status = $2 where id = $1", [id, status]);
+}
+
+export async function reportState(id: string, userId: string) {
+  const r = await db().query("select report, report_status from interviews where id = $1 and user_id = $2", [id, userId]);
+  const row = r.rows[0];
+  return row ? { report: (row.report as Record<string, unknown> | null) ?? null, status: (row.report_status as string | null) ?? null } : null;
+}
+
+export async function saveInterviewFeedback(id: string, userId: string, feedback: unknown) {
+  await db().query("update interviews set feedback = $3 where id = $1 and user_id = $2", [id, userId, JSON.stringify(feedback)]);
 }

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Excalidraw board</title>
+  <style>html, body, #app { height: 100%; margin: 0; background: #121826; }</style>
+  <!-- Excalidraw (MIT) runs inside Plico's board; nothing here leaves the browser except the PNG the app asks for. -->
+  <script>window.EXCALIDRAW_ASSET_PATH = "https://unpkg.com/@excalidraw/excalidraw@0.17.6/dist/";</script>
+  <script src="https://unpkg.com/react@18.2.0/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@excalidraw/excalidraw@0.17.6/dist/excalidraw.production.min.js"></script>
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+    const { Excalidraw, exportToBlob } = ExcalidrawLib;
+    let api = null;
+    let last = "";
+    const tell = (msg) => parent.postMessage(Object.assign({ source: "plico-board", tool: "excalidraw" }, msg), "*");
+    function App() {
+      return React.createElement(Excalidraw, {
+        theme: "dark",
+        excalidrawAPI: (a) => (api = a),
+        UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, export: false } },
+        onChange: (elements) => {
+          const sig = elements.filter((e) => !e.isDeleted).map((e) => e.id + ":" + e.version).join(",");
+          if (sig !== last) { last = sig; tell({ type: "changed" }); }
+        },
+      });
+    }
+    ReactDOM.createRoot(document.getElementById("app")).render(React.createElement(App));
+    window.addEventListener("message", async (e) => {
+      const d = e.data;
+      if (!d || d.target !== "plico-board" || d.type !== "export") return;
+      const elements = api ? api.getSceneElements() : [];
+      if (!elements.length) return tell({ type: "png", id: d.id, data: "" });
+      const blob = await exportToBlob({
+        elements,
+        appState: Object.assign({}, api.getAppState(), { exportBackground: true, viewBackgroundColor: "#121826" }),
+        files: api.getFiles(),
+        mimeType: "image/png",
+        maxWidthOrHeight: 1200,
+      });
+      const r = new FileReader();
+      r.onload = () => tell({ type: "png", id: d.id, data: String(r.result).split(",")[1] || "" });
+      r.readAsDataURL(blob);
+    });
+  </script>
+</body>
+</html>

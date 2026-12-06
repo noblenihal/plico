@@ -18,18 +18,18 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="Practise a viva, talk or interview out loud. Your AI audience asks the questions. 40 free credits.">
-  <meta name="theme-color" content="#0b1326">
+  <meta name="description" content="Rehearse your exact interview with a panel that asks, follows up and pushes back. 100 free credits.">
+  <meta name="theme-color" content="#11182b">
 
   <!-- Link previews: WhatsApp, iMessage, Telegram, X, LinkedIn… -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Plico">
   <meta property="og:url" content="https://plico.live/">
-  <meta property="og:title" content="Plico · Practise in front of an audience">
-  <meta property="og:description" content="Practise a viva, talk or interview out loud. Your AI audience asks the questions. 40 free credits.">
+  <meta property="og:title" content="Plico · Mock interviews with an AI panel">
+  <meta property="og:description" content="Rehearse your exact interview with a panel that asks, follows up and pushes back. 100 free credits.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Plico · Practise in front of an audience">
-  <meta name="twitter:description" content="Practise a viva, talk or interview out loud. Your AI audience asks the questions. 40 free credits.">
+  <meta name="twitter:title" content="Plico · Mock interviews with an AI panel">
+  <meta name="twitter:description" content="Rehearse your exact interview with a panel that asks, follows up and pushes back. 100 free credits.">
 
   <!--
     Uncomment the tag below to lay the app out underneath the parts of the
@@ -52,7 +52,7 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png?v=2"/>
 
-  <title>Plico · Practise in front of an audience</title>
+  <title>Plico · Mock interviews with an AI panel</title>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
@@ -60,21 +60,15 @@
        loading screen for everyone else. Removed when the app draws its first frame. -->
   <main id="static-site" style="max-width:720px;margin:0 auto;padding:48px 20px;color:#cbd5e1;font:16px/1.6 -apple-system,'Segoe UI',Roboto,sans-serif">
     <h1 style="color:#f8fafc;font-size:34px;margin:0 0 6px">Plico</h1>
-    <p style="font-size:19px;color:#f8fafc;margin:0 0 18px">Practise in front of an audience.</p>
-    <p>Rehearse a viva, a presentation or an interview on a voice call with an AI audience, in English, Hindi or Hinglish.
-    They listen, raise their hands and ask what a real room would ask. Get caught out here, not on the day.</p>
-    <h2 style="color:#f8fafc;font-size:20px;margin:28px 0 8px">Made for</h2>
-    <ul>
-      <li>Students before a viva or project presentation</li>
-      <li>Job seekers rehearsing interview answers</li>
-      <li>Teachers preparing a demo class</li>
-      <li>Anyone with a talk, pitch or speech coming up</li>
-    </ul>
+    <p style="font-size:19px;color:#f8fafc;margin:0 0 18px">Face the panel before the real one.</p>
+    <p>Plico is a mock interview on a voice call. Name the role, add your CV and the job description if you
+    like, and a panel of AI interviewers asks first, follows up and raises hands, in English, Hindi or Hinglish.</p>
     <h2 style="color:#f8fafc;font-size:20px;margin:28px 0 8px">How it works</h2>
     <ol>
-      <li>Say what you're practising: a viva topic, a talk, an interview answer.</li>
-      <li>Say it out loud, or type it, to your AI audience.</li>
-      <li>Answer their questions. Your report shows what you handled and what needs more work.</li>
+      <li>Name the role. Add your CV, the job description or notes if you have them.</li>
+      <li>The panel opens with a question about you. Answer out loud, or type.</li>
+      <li>They follow up and move through the role, the way a real panel does.</li>
+      <li>At the end, choose whether to get a report on every answer.</li>
     </ol>
     <h2 style="color:#f8fafc;font-size:20px;margin:28px 0 8px">Pricing</h2>
     <p>New accounts get free credits to start. After that, buy credit packs (prices include all taxes):</p>
@@ -101,6 +95,8 @@
       if (el) el.remove();
     });
   </script>
+  <script src="live_audio.js"></script>
+  <script src="board_tools.js"></script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

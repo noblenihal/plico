@@ -4,20 +4,25 @@ library;
 enum Lang {
   en('en', 'English'),
   hi('hi', 'Hindi'),
-  hinglish('hinglish', 'Hinglish');
+  hinglish('hinglish', 'Hinglish'),
+  ta('ta', 'Tamil');
 
   const Lang(this.api, this.label);
   final String api;
   final String label;
 
   /// Speech-recognition locale. Hinglish is transcribed in Roman script.
-  String get locale => this == Lang.hi ? 'hi_IN' : 'en_IN';
+  String get locale => switch (this) {
+        Lang.hi => 'hi_IN',
+        Lang.ta => 'ta_IN',
+        _ => 'en_IN',
+      };
 }
 
 enum Level {
-  basic('BASIC', 'Basic', 'Foundational doubts'),
-  medium('MEDIUM', 'Medium', 'Exam-level doubts'),
-  advanced('ADVANCED', 'Advanced', 'Expert-level doubts');
+  basic('BASIC', 'Fresher', 'Campus hires, interns and first jobs'),
+  medium('MEDIUM', 'Mid-level', 'Two to six years of experience'),
+  advanced('ADVANCED', 'Senior', 'Leads, managers and specialists');
 
   const Level(this.api, this.label, this.hint);
   final String api;
@@ -31,11 +36,11 @@ enum Mode { voice, text }
 enum ClassStyle {
   interactive(
     'Interactive',
-    'Your audience asks as you go. Send a point or two, answer their questions, carry on.',
+    'The panel asks and follows up as you go.',
   ),
   presentation(
     'Presentation',
-    'Your audience waits till you finish. Tap “Open for questions” or ask “any questions?” when you’re done.',
+    'The panel asks and follows up as you go.',
   );
 
   const ClassStyle(this.label, this.blurb);
@@ -43,18 +48,70 @@ enum ClassStyle {
   final String blurb;
 }
 
+/// How a panelist interviews.
 enum Style {
-  jargon('jargon', 'Jargon', 'Asks what undefined terms mean'),
-  edge('edge', 'Edge case', 'Finds where your explanation breaks'),
-  real('real', 'Real use', 'Asks where it is used in real life'),
-  step('step', 'Skipped step', 'Catches the step you jumped over'),
-  trap('trap', 'Trap', 'Repeats it back with one mistake planted'),
+  hr('hr', 'HR and behaviour', 'Motivation, teamwork, conflict: wants a real story'),
+  real('real', 'Hiring manager', 'Asks what you owned and what came of it'),
+  edge('edge', 'Domain expert', 'Tests depth, trade-offs and edge cases'),
+  step('step', 'Walk me through', 'Has you explain how you would do it, step by step'),
+  jargon('jargon', 'Clarity check', 'Asks you to explain buzzwords simply'),
+  trap('trap', 'Sceptic', 'Pushes back, or repeats a claim with one mistake'),
   custom('custom', 'Custom', 'Your own description');
 
   const Style(this.api, this.label, this.blurb);
   final String api;
   final String label;
   final String blurb;
+}
+
+/// The kind of interview round. It sets what the panel asks and which board tool opens.
+enum Round {
+  general('general', 'General', 'A mix, like a first round', 'Any role', null),
+  culture('culture', 'HR and culture fit', 'Why this company, why leaving, teamwork', 'Any role', null),
+  dsa('dsa', 'DSA', 'Problems you solve in code or pseudocode', 'Software', 'code'),
+  lld('lld', 'Low-level design', 'Classes, interfaces and patterns', 'Software', 'code'),
+  hld('hld', 'System design', 'Architecture you sketch on the pad', 'Software', 'sketch'),
+  machine('machine', 'Machine coding', 'A small working feature, in code', 'Software', 'code'),
+  sql('sql', 'SQL and data', 'Queries on a schema the panel gives', 'Data', 'code'),
+  productCase('product_case', 'Product case', 'A product problem to structure and solve', 'Product', 'notes'),
+  consultingCase('consulting_case', 'Consulting case', 'Structure, estimates, a recommendation', 'Business', 'notes'),
+  puzzle('puzzle', 'Puzzles and guesstimates', 'Logic puzzles and estimates, worked out loud', 'Any role', 'notes');
+
+  const Round(this.api, this.label, this.blurb, this.field, this.board);
+  final String api;
+  final String label;
+  final String blurb;
+
+  /// Which kind of role it usually belongs to, for grouping.
+  final String field;
+
+  /// The board tool it opens with: 'code', 'sketch', 'notes', or null for none.
+  final String? board;
+}
+
+/// What the candidate brought to prepare from: all optional, plain text.
+class Prep {
+  const Prep({this.cv = '', this.cvName = '', this.jd = '', this.notes = ''});
+  final String cv;
+  /// The uploaded file's name, shown so the candidate knows which CV is in.
+  final String cvName;
+  final String jd;
+  final String notes;
+
+  static const empty = Prep();
+  bool get isEmpty => cv.trim().isEmpty && jd.trim().isEmpty && notes.trim().isEmpty;
+
+  Prep copyWith({String? cv, String? cvName, String? jd, String? notes}) =>
+      Prep(cv: cv ?? this.cv, cvName: cvName ?? this.cvName, jd: jd ?? this.jd, notes: notes ?? this.notes);
+
+  Map<String, Object?> toApi() => {'cv': cv, 'jd': jd, 'notes': notes};
+  Map<String, Object?> toJson() => {'cv': cv, 'cvName': cvName, 'jd': jd, 'notes': notes};
+  factory Prep.fromJson(Map<String, Object?> j) => Prep(
+        cv: j['cv'] as String? ?? '',
+        cvName: j['cvName'] as String? ?? '',
+        jd: j['jd'] as String? ?? '',
+        notes: j['notes'] as String? ?? '',
+      );
 }
 
 enum Strictness {
@@ -95,6 +152,15 @@ class Student {
     this.language,
   });
 
+  /// A short line for cards: the interviewing style, or for a custom
+  /// interviewer, who they are.
+  String get roleLabel {
+    if (style != Style.custom) return style.label;
+    final b = background.trim();
+    if (b.isEmpty) return 'Custom';
+    return b[0].toUpperCase() + b.substring(1);
+  }
+
   final String id;
   final String name;
   final String background;
@@ -106,7 +172,7 @@ class Student {
   final int persistence;
   final Tone tone;
 
-  /// Null means "same as the class".
+  /// Null means "same as the interview".
   final Lang? language;
 
   String get initials {
@@ -222,13 +288,13 @@ enum DoubtStatus {
   bool get isCleared => this == cleared || this == clearedByOther;
 
   String get label => switch (this) {
-        open => 'Waiting',
-        active => 'Asking',
-        skipped => 'Skipped',
-        cleared => 'Cleared',
-        clearedByOther => 'Cleared indirectly',
+        open => 'Not asked yet',
+        active => 'Being asked',
+        skipped => 'Put off',
+        cleared => 'Landed',
+        clearedByOther => 'Covered by another answer',
         didntLand => "Didn't land",
-        toLearn => 'To learn',
+        toLearn => 'To prepare',
       };
 }
 
@@ -241,7 +307,14 @@ class Doubt {
     required this.conceptId,
     required this.severity,
     required this.raisedAt,
+    this.boardKind = 'none',
+    this.board = '',
   }) : original = question;
+
+  /// What the panelist writes on the shared board with this question: 'code',
+  /// 'notes' or 'none', and the text (a problem, starter code, a case prompt).
+  final String boardKind;
+  final String board;
 
   final String id;
   final String studentId;
@@ -269,6 +342,8 @@ class Doubt {
         conceptId: j['conceptId'] as String? ?? '',
         severity: (j['severity'] as num?)?.toInt().clamp(1, 3) ?? 1,
         raisedAt: raisedAt,
+        boardKind: j['boardKind'] as String? ?? 'none',
+        board: j['board'] as String? ?? '',
       );
 }
 
@@ -381,6 +456,8 @@ class AuthConfig {
     this.iosClientId = '',
     this.dev = false,
     this.password = false,
+    this.guest = false,
+    this.guestCredits = 0,
   });
   final bool google;
   final String webClientId;
@@ -390,12 +467,18 @@ class AuthConfig {
   /// Email + password sign-in, for the reviewer account only.
   final bool password;
 
+  /// "Continue as guest": a fresh account with [guestCredits], no sign-up.
+  final bool guest;
+  final double guestCredits;
+
   factory AuthConfig.fromJson(Map<String, Object?> j) => AuthConfig(
         google: j['google'] == true,
         webClientId: j['googleWebClientId'] as String? ?? '',
         iosClientId: j['googleIosClientId'] as String? ?? '',
         dev: j['dev'] == true,
         password: j['password'] == true,
+        guest: j['guest'] == true,
+        guestCredits: (j['guestCredits'] as num?)?.toDouble() ?? 0,
       );
 }
 
@@ -424,6 +507,7 @@ class UserProfile {
   final int referrals;
   final double referralEarned;
 
+  bool get isGuest => id.startsWith('guest:');
   String get firstName => name.trim().isEmpty ? email.split('@').first : name.trim().split(' ').first;
 
   factory UserProfile.fromJson(Map<String, Object?> j) => UserProfile(

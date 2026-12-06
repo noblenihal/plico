@@ -1,3 +1,7 @@
 .DS_Store
 app/screenshots/
 HANDOFF.md
+GTM.md
+testing-guide.html
+
+__pycache__/

@@ -6,6 +6,9 @@ import '../theme.dart';
 
 /// On the website only: the Android app download, or, on an iPhone, how to keep
 /// the site on the home screen (iPhones can't install apps from a link).
+/// Turn on once a Plico APK is served at /android.
+const _androidApp = false;
+
 class GetTheApp extends StatelessWidget {
   const GetTheApp({super.key});
 
@@ -30,6 +33,8 @@ class GetTheApp extends StatelessWidget {
         ),
       );
     }
+    // Plico has no Android app yet: the website is the app.
+    if (!_androidApp) return const SizedBox.shrink();
     return OutlinedButton.icon(
       onPressed: () => launchUrl(Uri.base.resolve('/android'), webOnlyWindowName: '_self'),
       style: OutlinedButton.styleFrom(

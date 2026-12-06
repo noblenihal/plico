@@ -37,9 +37,34 @@ class AppState extends ChangeNotifier {
   bool get lowBalance => credits <= creditConfig.lowBalance;
 
   List<Student> roster = List.of(defaultCast);
+
+  /// The CV, job description and notes for the next interview. Kept on this device only.
+  Prep prep = Prep.empty;
+
+  /// The kind of round to practise.
+  Round round = Round.general;
+  void setRound(Round v) => _set(() => round = v, 'round', v.name);
+
+  /// How much of the interview is practical rather than theory, 0 to 100. Null: the panel picks for the role.
+  int? practical;
+  void setPractical(int? v) {
+    practical = v;
+    if (v == null) {
+      _prefs?.remove('practical');
+    } else {
+      _prefs?.setInt('practical', v);
+    }
+    notifyListeners();
+  }
+
+  void setPrep(Prep v) {
+    prep = v;
+    _prefs?.setString('prep', jsonEncode(v.toJson()));
+    notifyListeners();
+  }
   List<SessionRecord> history = [];
 
-  Lang language = Lang.en;
+  Lang language = Lang.hi;
   Level level = Level.basic;
   Cohort cohort = Cohort.study;
   Mode youMode = Mode.voice;
@@ -55,7 +80,7 @@ class AppState extends ChangeNotifier {
     final p = _prefs = await SharedPreferences.getInstance();
     await _loadConfig();
 
-    language = _enum(Lang.values, p.getString('language'), Lang.en);
+    language = _enum(Lang.values, p.getString('language'), Lang.hi);
     level = _enum(Level.values, p.getString('level'), Level.basic);
     cohort = _enum(Cohort.values, p.getString('cohort'), Cohort.study);
     youMode = _enum(Mode.values, p.getString('youMode'), Mode.voice);
@@ -63,13 +88,34 @@ class AppState extends ChangeNotifier {
     classStyle = _enum(ClassStyle.values, p.getString('classStyle'), ClassStyle.interactive);
     captions = p.getBool('captions') ?? false;
 
+    round = _enum(Round.values, p.getString('round'), Round.general);
+    practical = p.getInt('practical');
+    final prepJson = p.getString('prep');
+    if (prepJson != null) {
+      try {
+        prep = Prep.fromJson((jsonDecode(prepJson) as Map).cast<String, Object?>());
+      } catch (_) {}
+    }
+
     final rosterJson = p.getString('roster');
     if (rosterJson != null) {
       try {
         final saved = (jsonDecode(rosterJson) as List)
             .map((j) => Student.fromJson((j as Map).cast<String, Object?>()))
             .toList();
-        if (saved.isNotEmpty) roster = saved;
+        // The owner's voice picks (2026-12-01): Riya Achernar, Kiara Sulafat, Tanmay Sadachbia, Dr. Iyer Charon.
+        if (saved.isNotEmpty) {
+          roster = [
+            for (final s in saved)
+              s.id == 'riya' && s.voice == 'Aoede'
+                  ? s.copyWith(voice: 'Achernar')
+                  : s.id == 'kiara' && s.voice == 'Leda'
+                      ? s.copyWith(voice: 'Sulafat')
+                      : s.id == 'tanmay' && s.voice == 'Orus'
+                          ? s.copyWith(voice: 'Sadachbia')
+                          : s,
+          ];
+        }
       } catch (_) {}
     }
 
@@ -123,6 +169,8 @@ class AppState extends ChangeNotifier {
   Future<SignInResult> signInPassword(String email, String password) async =>
       _signedIn(await api.signInPassword(email, password));
 
+  Future<SignInResult> signInGuest() async => _signedIn(await api.signInGuest());
+
   Future<SignInResult> signInDev(String email, String name, {String? referralCode}) async =>
       _signedIn(await api.signInDev(email, name, referralCode: referralCode));
 
@@ -144,6 +192,9 @@ class AppState extends ChangeNotifier {
     api.token = '';
     user = null;
     history = [];
+    interviews = const [];
+    _writing.clear();
+    _heldNotices.clear();
     await _prefs?.remove('token');
   }
 
@@ -231,6 +282,21 @@ class AppState extends ChangeNotifier {
 
   List<Student> get classroom => cohort.pick(roster);
 
+  /// Replaces the panel with a ready-made one. Returns the old panel, for undo.
+  List<Student> usePreset(PanelPreset preset) {
+    final before = roster;
+    roster = List.of(preset.members);
+    _saveRoster();
+    notifyListeners();
+    return before;
+  }
+
+  void restoreRoster(List<Student> before) {
+    roster = List.of(before);
+    _saveRoster();
+    notifyListeners();
+  }
+
   void _saveRoster() => _prefs?.setString('roster', jsonEncode(roster.map((r) => r.toJson()).toList()));
 
   void updateStudent(Student s) {
@@ -264,8 +330,95 @@ class AppState extends ChangeNotifier {
 
   String get _historyKey => 'history:${user?.id ?? ''}';
 
+  /// Live interviews from the server, newest first: Recent interviews and the Reports tab.
+  List<Map<String, Object?>> interviews = const [];
+
+  Future<void> loadInterviews() async {
+    if (user == null) return;
+    try {
+      interviews = await api.interviews();
+      // Reports still being written (also after a reload) are watched until they're done.
+      for (final x in interviews) {
+        if (x['report'] == 'pending') _watchReport(x['id'] as String);
+      }
+      notifyListeners();
+    } catch (_) {
+      // Offline or an old server: keep what's shown.
+    }
+  }
+
+  /* ------------------------------------------------- background reports -- */
+
+  /// Reports being written on the server. Checked every few seconds until ready or failed.
+  final Set<String> _writing = {};
+  Timer? _reportPoll;
+
+  /// Shows "your report is ready" wherever the candidate is (set by the shell).
+  void Function(String id, String role, bool ok)? onReportDone;
+
+  /// Asks the shell to switch tab (2 is Reports).
+  final tabRequest = ValueNotifier<int?>(null);
+
+  /// A live call is on screen: notices wait until it's over, so the room stays quiet.
+  bool _inCall = false;
+  final List<(String, String, bool)> _heldNotices = [];
+  set inCall(bool v) {
+    _inCall = v;
+    if (!v && _heldNotices.isNotEmpty) {
+      final held = List.of(_heldNotices);
+      _heldNotices.clear();
+      Future<void>.delayed(const Duration(milliseconds: 600), () {
+        for (final (id, role, ok) in held) {
+          onReportDone?.call(id, role, ok);
+        }
+      });
+    }
+  }
+
+  /// Starts writing a report in the background. Returns true if it's already ready.
+  /// Throws [ApiException] (for example, out of credits).
+  Future<bool> requestReport(String interviewId) async {
+    final r = await api.startLiveReport(interviewId);
+    if (r.status != 'ready') _watchReport(interviewId);
+    unawaited(loadInterviews());
+    return r.status == 'ready';
+  }
+
+  void _watchReport(String id) {
+    if (!_writing.add(id)) return;
+    _reportPoll ??= Timer.periodic(const Duration(seconds: 6), (_) => _checkReports());
+  }
+
+  Future<void> _checkReports() async {
+    for (final id in _writing.toList()) {
+      try {
+        final r = await api.liveReportStatus(id);
+        if (r.status != 'ready' && r.status != 'failed') continue;
+        _writing.remove(id);
+        setBalance(api.lastBalance);
+        await loadInterviews();
+        final item = interviews.firstWhere((x) => x['id'] == id, orElse: () => const {});
+        final role = (item['role'] as String?) ?? 'your interview';
+        final ok = r.status == 'ready';
+        if (_inCall) {
+          _heldNotices.add((id, role, ok));
+        } else {
+          onReportDone?.call(id, role, ok);
+        }
+      } catch (_) {
+        // A blip: the next check tries again.
+      }
+    }
+    if (_writing.isEmpty) {
+      _reportPoll?.cancel();
+      _reportPoll = null;
+    }
+  }
+
   void _loadHistory() {
     history = [];
+    interviews = const [];
+    unawaited(loadInterviews());
     final raw = _prefs?.getString(_historyKey);
     if (raw == null) return;
     try {

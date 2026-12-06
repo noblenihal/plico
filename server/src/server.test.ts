@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { config } from "./config.js";
-import { Persona, doubtsPrompt, judgePrompt } from "./prompts.js";
+import { Persona, doubtsPrompt,
+  materialBlock, judgePrompt } from "./prompts.js";
 import { price } from "./usage.js";
 import { pcmToWav, rateFromMime } from "./wav.js";
 
@@ -62,6 +63,24 @@ describe("prompts", () => {
   it("stops pressing once the student's persistence is used up", () => {
     const base = { topic: "t", level: "BASIC" as const, language: "en" as const, question: "q", lookingFor: "l", answer: "a", open: [], students: [] };
     expect(judgePrompt({ ...base, student: iyer, depth: 0 }).prompt).toContain("always an empty string");
-    expect(judgePrompt({ ...base, student: kiara, depth: 1 }).prompt).toContain("narrower, easier question");
+    expect(judgePrompt({ ...base, student: kiara, depth: 1 }).prompt).toContain("sharper follow-up");
+  });
+
+  it("opens the interview with one question from the lead panelist, grounded in the CV", () => {
+    const p = doubtsPrompt({
+      topic: "Backend engineer", level: "MEDIUM", language: "en", transcript: "",
+      students: [iyer, kiara], concepts: [{ id: "apis", name: "API design", gist: "g" }],
+      asked: [], maxPerStudent: 3, opening: true,
+      material: { cv: "Built payments APIs at Example Corp", jd: "", notes: "" },
+    });
+    expect(p.prompt).toContain("exactly ONE opening question");
+    expect(p.prompt).toContain(`lead interviewer "${iyer.id}"`);
+    expect(p.prompt).toContain("Built payments APIs at Example Corp");
+    expect(p.prompt).not.toContain("job description:\n");
+  });
+
+  it("says when no CV or job description was given", () => {
+    expect(materialBlock({ cv: "", jd: "", notes: "" })).toContain("no CV or job description");
+    expect(materialBlock({ cv: "", jd: "Hiring an SRE", notes: "" })).toContain("Hiring an SRE");
   });
 });

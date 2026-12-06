@@ -7,7 +7,6 @@ import '../models.dart';
 import '../services/api.dart';
 import '../services/google_auth.dart';
 import '../state/app_state.dart';
-import '../state/class_controller.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'policy_links.dart';
@@ -123,7 +122,7 @@ class _AccountSheetState extends State<_AccountSheet> {
     final cc = app.creditConfig;
     if (u == null) return const SizedBox(height: 120);
     final invite = app.inviteLink;
-    final link = 'Practise a viva, talk or interview out loud on Plico. Use my code ${u.referralCode} '
+    final link = 'Practise interviews out loud with an AI panel on Plico. Use my code ${u.referralCode} '
         'for ${fmtCredits(cc.referralNewUser)} free credits${invite.isEmpty ? '.' : ': $invite'}';
 
     return SafeArea(
@@ -140,8 +139,8 @@ class _AccountSheetState extends State<_AccountSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(u.name.isEmpty ? u.email : u.name, style: sans(size: 17, weight: FontWeight.w600)),
-                      Text(u.email, style: sans(size: 13, color: C.subtle)),
+                      Text(u.isGuest ? 'Guest' : u.name.isEmpty ? u.email : u.name, style: sans(size: 17, weight: FontWeight.w600)),
+                      Text(u.isGuest ? 'Guest session on this browser' : u.email, style: sans(size: 13, color: C.subtle)),
                     ],
                   ),
                 ),
@@ -170,9 +169,8 @@ class _AccountSheetState extends State<_AccountSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Credits pay for your AI audience: their questions, checking your answers, and their voices. '
-              'A 10-minute session uses about ${fmtCredits(cc.estimateVoice)} with voices on, '
-              '${fmtCredits(cc.estimateText)} in chat only.',
+              'Credits pay for your interviews and reports. '
+              'A 10-minute interview uses about ${fmtCredits(cc.estimateVoice)}.',
               style: sans(size: 13.5, color: C.subtle, height: 1.45),
             ),
             const SizedBox(height: 22),
@@ -420,139 +418,6 @@ Future<void> showTranscriptSheet(
   );
 }
 
-/// Raised hands, in the order they went up.
-Future<void> showHandQueueSheet(BuildContext context, ClassController c) {
-  return showModalBottomSheet<void>(
-    context: context,
-    builder: (ctx) => ListenableBuilder(
-      listenable: c,
-      builder: (ctx, _) {
-        final queue = c.handQueue;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Raised hands', style: sans(size: 20, weight: FontWeight.w600)),
-                const SizedBox(height: 12),
-                if (queue.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Text(
-                      c.allClear ? 'Every hand is down.' : 'No hands up right now.',
-                      style: sans(color: C.subtle),
-                    ),
-                  ),
-                for (final id in queue)
-                  _HandRow(
-                    student: c.student(id),
-                    doubts: c.openOf(id),
-                    canTake: c.phase == Phase.hands || c.phase == Phase.explaining,
-                    onTake: () {
-                      Navigator.pop(ctx);
-                      c.takeHand(id);
-                    },
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    ),
-  );
-}
-
-class _HandRow extends StatelessWidget {
-  const _HandRow({required this.student, required this.doubts, required this.canTake, required this.onTake});
-  final Student student;
-  final List<Doubt> doubts;
-  final bool canTake;
-  final VoidCallback onTake;
-
-  @override
-  Widget build(BuildContext context) {
-    final severity = doubts.fold(0, (m, d) => d.severity > m ? d.severity : m);
-    final skipped = doubts.every((d) => d.status == DoubtStatus.skipped);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Portrait(student: student, size: 40),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(student.name, style: sans(size: 15, weight: FontWeight.w600)),
-                Text(
-                  '${doubts.length} doubt${doubts.length == 1 ? '' : 's'}${skipped ? ' · skipped' : ''}',
-                  style: sans(size: 13, color: skipped ? C.rose : C.subtle),
-                ),
-              ],
-            ),
-          ),
-          UrgencyChip(severity),
-          const SizedBox(width: 8),
-          TextButton(onPressed: canTake ? onTake : null, child: const Text('Take')),
-        ],
-      ),
-    );
-  }
-}
-
-/// Call options: who talks how, captions, transcript.
-Future<void> showCallOptions(BuildContext context, ClassController c) {
-  return showModalBottomSheet<void>(
-    context: context,
-    builder: (ctx) => ListenableBuilder(
-      listenable: c,
-      builder: (ctx, _) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ModeSwitches(
-                you: c.youMode,
-                students: c.studentsMode,
-                onYou: c.setYouMode,
-                onStudents: c.setStudentsMode,
-              ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: c.captionsOn,
-                onChanged: (_) => c.toggleCaptions(),
-                title: Text('Captions', style: sans(size: 15)),
-                subtitle: Text("Show students' words as they speak", style: sans(size: 13, color: C.subtle)),
-                activeThumbColor: C.amber,
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.subject, color: C.subtle),
-                title: Text('Transcript', style: sans(size: 15)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  showTranscriptSheet(context, lines: c.transcript, students: c.students, startedAt: c.startedAt);
-                },
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.toll_outlined, color: C.subtle),
-                title: Text('${fmtCredits(c.creditsUsed)} credits used this session', style: sans(size: 15)),
-                subtitle: Text('${fmtCredits(c.app.credits)} left', style: sans(size: 13, color: C.subtle)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 /// The two independent switches from the brief: how you talk, how they talk.
 class ModeSwitches extends StatelessWidget {
   const ModeSwitches({
@@ -599,7 +464,7 @@ class ModeSwitches extends StatelessWidget {
     return Column(
       children: [
         row('You', 'how you talk', you, onYou, 'Type'),
-        row('Students', 'how they talk', students, onStudents, 'Chat only'),
+        row('The panel', 'how they talk', students, onStudents, 'Text only'),
       ],
     );
   }

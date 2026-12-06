@@ -109,6 +109,16 @@ final _portraits = <String, ImageProvider>{};
 
 /// A student's photo: a bundled asset, or one picked from the gallery (kept on the
 /// device as a data URI). Null when they have none.
+/// The picture for a call tile: the built-in interviewers have a 16:9 webcam
+/// frame next to their square portrait; anyone else uses their own photo.
+ImageProvider? tileImage(String portrait) {
+  const dir = 'assets/portraits/';
+  if (portrait.startsWith(dir) && !portrait.startsWith('${dir}wide/')) {
+    return portraitImage('${dir}wide/${portrait.substring(dir.length)}');
+  }
+  return portraitImage(portrait);
+}
+
 ImageProvider? portraitImage(String portrait) {
   if (portrait.isEmpty) return null;
   return _portraits.putIfAbsent(
@@ -130,7 +140,8 @@ class Portrait extends StatelessWidget {
     final radius = square ? BorderRadius.circular(R.lg) : BorderRadius.circular(size);
     final image = portraitImage(student.portrait);
     final child = image != null
-        ? Image(image: image, fit: BoxFit.cover, width: size, height: size, gaplessPlayback: true)
+        // Faces sit in the upper part of the photo: keep them in view when cropped.
+        ? Image(image: image, fit: BoxFit.cover, alignment: const Alignment(0, -0.45), width: size, height: size, gaplessPlayback: true)
         : Container(
             color: C.surface3,
             alignment: Alignment.center,
@@ -153,12 +164,10 @@ class BrandMark extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => SizedBox(
         width: size,
         height: size,
-        padding: EdgeInsets.all(size * 0.13),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(size * 0.28)),
-        child: Image.asset('assets/brand/mark.png', fit: BoxFit.contain),
+        child: Image.asset('assets/brand/mark.png', fit: BoxFit.contain, semanticLabel: 'Plico'),
       );
 }
 
@@ -272,7 +281,7 @@ class SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          Expanded(child: Text(text.toUpperCase(), style: label(size: 13))),
+          Expanded(child: Text(text, style: label(size: 13))),
           ?trailing,
         ],
       ),

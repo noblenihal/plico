@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { Readable } from "node:stream";
 import { serve } from "@hono/node-server";
+import { createNodeWebSocket } from "@hono/node-ws";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context, type Next } from "hono";
 import { cors } from "hono/cors";
@@ -30,16 +31,21 @@ import {
   migrate,
   referralStats,
   signIn,
+  signInGuest,
   signupCount,
   spentTodayUsd,
   type User,
 } from "./db.js";
+import { unzipSync, strFromU8 } from "fflate";
 import {
   Concept,
   Lang,
   Level,
+  Material,
   Persona,
+  Round,
   chatPrompt,
+  extractPrompt,
   transcribePrompt,
   doubtsPrompt,
   judgePrompt,
@@ -47,16 +53,35 @@ import {
   topicPrompt,
 } from "./prompts.js";
 import { usageReport } from "./usage.js";
+import { Interview, canStart, type ClientLink } from "./live/interview.js";
+import { LiveSetup } from "./live/prompts.js";
+import { recordingUri, reportPrompt } from "./live/report.js";
+import { fetchRecording, playbackLink, playbackOk, recordingObject } from "./live/recording.js";
+import type { Snapshot } from "./live/interview.js";
+import {
+  charge as chargeUser,
+  interviewReport,
+  listInterviews,
+  loadInterview,
+  reportState,
+  saveInterviewFeedback,
+  saveInterviewReport,
+  setReportStatus,
+} from "./db.js";
+import { interviewLog, recentInterviews } from "./live/eventlog.js";
+import { desk } from "./desk/routes.js";
+import { assignmentsForTrainee, linkTrainee, seedSampleCentre, traineeForUser } from "./desk/store.js";
 import { GeminiError, generateJSON, generateSpeech, type CallTag } from "./vertex.js";
 
 type Env = { Variables: { user: User } };
 export const app = new Hono<Env>();
+const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
 
 app.use(
   "/api/*",
   cors({
     origin: config.corsOrigins === "*" ? "*" : config.corsOrigins.split(",").map((s) => s.trim()),
-    allowHeaders: ["Content-Type", "Authorization", "x-session-id", "x-admin-key"],
+    allowHeaders: ["Content-Type", "Authorization", "x-session-id", "x-admin-key", "x-desk-key"],
     exposeHeaders: ["X-Credits", "X-Balance"],
   }),
 );
@@ -203,6 +228,22 @@ app.post("/api/auth/password", async (c) => {
   }
 });
 
+// "Continue as guest": a fresh account with a few credits, a handful per IP per day.
+const guestStarts = new AttemptLimiter(config.accounts.guestsPerIpPerDay, 24 * 60 * 60_000);
+app.post("/api/auth/guest", async (c) => {
+  if (config.accounts.guestCredits <= 0) return c.json({ error: "Not found" }, 404);
+  const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0].trim() || "local";
+  if (!guestStarts.allow(ip)) {
+    return c.json({ error: "You've started a few guest sessions today. Sign in with Google to keep practising." }, 429);
+  }
+  try {
+    const r = await signInGuest(config.accounts.guestCredits);
+    return c.json({ token: issueSession(r.user.id), created: r.created, grants: r.grants, user: await profile(r.user) });
+  } catch (err) {
+    return fail(c, err, "Couldn't start a guest session.");
+  }
+});
+
 app.post("/api/auth/dev", async (c) => {
   if (!config.accounts.devAuth) return c.json({ error: "Not found" }, 404);
   const input = await body(c, DevBody);
@@ -265,6 +306,8 @@ app.get("/api/config", async (c) => {
       googleIosClientId: config.accounts.googleIosClientId,
       dev: config.accounts.devAuth,
       password: Boolean(config.accounts.reviewEmail && config.accounts.reviewPassword),
+      guest: config.accounts.guestCredits > 0,
+      guestCredits: config.accounts.guestCredits,
     },
     payments: {
       provider: config.payments.provider,
@@ -299,6 +342,7 @@ app.use("/api/summary", requireUser, requireCredits);
 app.use("/api/tts", requireUser, requireCredits);
 app.use("/api/chat", requireUser, requireCredits);
 app.use("/api/transcribe", requireUser, requireCredits);
+app.use("/api/material", requireUser, requireCredits);
 app.use("/api/payments/order", requireUser);
 app.use("/api/payments/verify", requireUser);
 
@@ -330,6 +374,71 @@ app.post("/api/transcribe", async (c) => {
   } catch (err) {
     await settle(c, t).catch(() => {});
     return fail(c, err, "Couldn't turn the recording into text.");
+  }
+});
+
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const MaterialBody = z.object({
+  kind: z.enum(["cv", "jd", "notes"]),
+  name: z.string().trim().max(200).default(""),
+  mime: z.string().trim().max(120),
+  // Base64, up to about 6 MB of file.
+  data: z.string().min(4).max(8_200_000),
+});
+const MATERIAL_LIMIT = { cv: 12_000, jd: 8_000, notes: 6_000 } as const;
+
+/** Text from a .docx: the paragraphs of word/document.xml, tags stripped. */
+function docxText(bytes: Uint8Array): string {
+  const files = unzipSync(bytes, { filter: (f) => f.name === "word/document.xml" });
+  const xml = files["word/document.xml"];
+  if (!xml) return "";
+  return strFromU8(xml)
+    .replace(/<w:tab\/>/g, "\t")
+    .replace(/<\/w:p>/g, "\n")
+    .replace(/<w:br[^>]*\/>/g, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+// A CV, job description or notes file turned into text for the panel. Plain text and
+// .docx are read here for free; PDFs and images are read by Gemini and charged like
+// any other call. Nothing is stored: the text goes back to the app.
+app.post("/api/material", async (c) => {
+  const input = await body(c, MaterialBody);
+  if (!input) return c.json({ error: "Invalid request" }, 400);
+  const limit = MATERIAL_LIMIT[input.kind];
+  const done = (text: string, extra: object = {}) =>
+    c.json({ text: text.trim().slice(0, limit), truncated: text.trim().length > limit, ...extra });
+  const bytes = Buffer.from(input.data, "base64");
+  const isText = input.mime.startsWith("text/") || /\.(txt|md)$/i.test(input.name);
+  const isDocx = input.mime === DOCX || /\.docx$/i.test(input.name);
+  const isPdf = input.mime === "application/pdf" || /\.pdf$/i.test(input.name);
+  const isImage = /^image\/(png|jpeg|webp)$/.test(input.mime);
+  try {
+    if (isText) return done(bytes.toString("utf8"));
+    if (isDocx) return done(docxText(new Uint8Array(bytes)));
+  } catch {
+    return c.json({ error: "Couldn't read that file. Try a PDF, or paste the text." }, 422);
+  }
+  if (!isPdf && !isImage) {
+    return c.json({ error: "Upload a PDF, Word (.docx) or text file, or paste the text." }, 415);
+  }
+  const t = tagFor(c, "material");
+  try {
+    const out = await generateJSON<{ text: string }>(
+      {
+        ...extractPrompt(input.kind),
+        model: config.chatModel,
+        media: [{ mimeType: isPdf ? "application/pdf" : input.mime, data: input.data }],
+      },
+      t,
+    );
+    return done(out.text ?? "", await settle(c, t));
+  } catch (err) {
+    await settle(c, t).catch(() => {});
+    return fail(c, err, "Couldn't read that file. Try another, or paste the text.");
   }
 });
 
@@ -384,6 +493,8 @@ const TopicBody = z.object({
   topic: z.string().trim().min(1).max(160),
   level: Level.default("MEDIUM"),
   language: Lang.default("en"),
+  material: Material,
+  round: Round.default("general"),
 });
 
 app.post("/api/topic", async (c) => {
@@ -405,6 +516,8 @@ app.post("/api/topic", async (c) => {
       concepts: teachable ? out.concepts.slice(0, 7).map((k) => k.name) : [],
       level: input.level,
       language: input.language,
+      // Only whether material was given: the CV and JD themselves are never logged.
+      material: { cv: input.material.cv.length > 0, jd: input.material.jd.length > 0, notes: input.material.notes.length > 0 },
     }, false);
     return c.json({
       verdict: teachable ? "TEACHABLE" : out.verdict === "TEACHABLE" ? "UNINTELLIGIBLE" : out.verdict,
@@ -423,13 +536,17 @@ const DoubtsBody = z.object({
   topic: z.string().trim().min(1).max(160),
   level: Level.default("MEDIUM"),
   language: Lang.default("en"),
-  transcript: z.string().trim().min(1).max(12_000),
+  // The interview so far; empty for the opening question.
+  transcript: z.string().trim().max(16_000).default(""),
   students: z.array(Persona).min(1).max(8),
   concepts: z.array(Concept).min(1).max(10),
-  asked: z.array(z.string().max(400)).max(60).default([]),
+  asked: z.array(z.string().max(400)).max(80).default([]),
   maxPerStudent: z.number().int().min(1).max(3).default(3),
   style: z.enum(["interactive", "presentation"]).optional(),
   auto: z.boolean().optional(),
+  material: Material,
+  round: Round.default("general"),
+  opening: z.boolean().default(false),
 });
 
 app.post("/api/doubts", async (c) => {
@@ -444,6 +561,8 @@ app.post("/api/doubts", async (c) => {
         severity: number;
         concept_id: string;
         looking_for: string;
+        board_kind?: string;
+        board?: string;
       }[];
     }>(doubtsPrompt(input), t);
 
@@ -454,6 +573,7 @@ app.post("/api/doubts", async (c) => {
 
     const doubts = raw.doubts
       .filter((d) => studentIds.has(d.student_id) && d.question.trim())
+      .slice(0, input.opening ? 1 : raw.doubts.length)
       .filter((d) => {
         const n = (perStudent.get(d.student_id) ?? 0) + 1;
         perStudent.set(d.student_id, n);
@@ -466,12 +586,14 @@ app.post("/api/doubts", async (c) => {
         severity: Math.min(3, Math.max(1, Math.round(d.severity || 1))),
         conceptId: conceptIds.has(d.concept_id) ? d.concept_id : input.concepts[0].id,
         lookingFor: d.looking_for.trim(),
+        boardKind: d.board_kind === "code" || d.board_kind === "notes" ? d.board_kind : "none",
+        board: (d.board ?? "").trim().slice(0, 4000),
       }));
 
     const nameOf = new Map(input.students.map((s) => [s.id, s.name]));
     record(c, "doubts", input.topic, {
       style: input.style ?? "",
-      opened: input.auto ? "by the class" : "by the teacher",
+      opened: input.opening ? "opening question" : input.auto ? "by the panel" : "by the candidate",
       level: input.level,
       language: input.language,
       students: input.students.map((s) => `${s.name} (${s.style})`),
@@ -481,7 +603,7 @@ app.post("/api/doubts", async (c) => {
     return c.json({ doubts, ...(await settle(c, t)) });
   } catch (err) {
     await settle(c, t).catch(() => {});
-    return fail(c, err, "The room went quiet. Try explaining again.");
+    return fail(c, err, "The panel couldn't come up with a question. Try again.");
   }
 });
 
@@ -495,6 +617,18 @@ const JudgeBody = z.object({
   lookingFor: z.string().trim().min(1).max(600),
   depth: z.number().int().min(0).max(3).default(0),
   answer: z.string().trim().min(1).max(6000),
+  material: Material,
+  round: Round.default("general"),
+  mayHint: z.boolean().default(false),
+  // The shared board: code, notes and a sketch (PNG, base64, up to ~1.5 MB).
+  workspace: z
+    .object({
+      code: z.string().max(8_000).optional(),
+      language: z.string().max(30).optional(),
+      notes: z.string().max(8_000).optional(),
+      sketch: z.string().max(2_000_000).optional(),
+    })
+    .optional(),
   open: z
     .array(
       z.object({
@@ -516,16 +650,26 @@ app.post("/api/judge", async (c) => {
     const v = await generateJSON<{
       resolved: boolean;
       quality: number;
+      mood?: string;
       reply: string;
       gap: string;
       follow_up: string;
       follow_up_looking_for: string;
       also_cleared: { doubt_id: string; line: string }[];
-    }>(judgePrompt(input), t);
+    }>(
+      {
+        ...judgePrompt(input),
+        ...(input.workspace?.sketch ? { media: [{ mimeType: "image/png", data: input.workspace.sketch }] } : {}),
+      },
+      t,
+    );
 
+    const MOODS = ["satisfied", "neutral", "confused", "wants_clarity", "not_convinced", "annoyed", "hinting"];
+    const mood = MOODS.includes(v.mood ?? "") && (v.mood !== "hinting" || input.mayHint) ? v.mood! : v.resolved ? "satisfied" : "neutral";
     const mayPress = input.depth < input.student.persistence;
+    // A hint is a nudge plus another try, even when the interviewer would otherwise move on.
     const followUp =
-      !v.resolved && mayPress && v.follow_up?.trim()
+      !v.resolved && (mayPress || mood === "hinting") && v.follow_up?.trim()
         ? {
             question: v.follow_up.trim(),
             lookingFor: v.follow_up_looking_for?.trim() || v.gap || input.lookingFor,
@@ -547,12 +691,14 @@ app.post("/api/judge", async (c) => {
       quality: Number(v.quality) || 0,
       gap: v.resolved ? "" : v.gap,
       reply: v.reply,
+      mood,
       followUp: followUp?.question ?? "",
       alsoCleared: alsoCleared.length,
     });
     return c.json({
       resolved: Boolean(v.resolved),
       quality: Math.min(1, Math.max(0, Number(v.quality) || 0)),
+      mood,
       reply: v.reply.trim(),
       gap: v.resolved ? "" : v.gap.trim(),
       followUp,
@@ -764,6 +910,210 @@ app.post("/api/payments/webhook", async (c) => {
   }
 });
 
+/* ---------------------------------------------------------------- desk -- */
+
+app.route("/api/desk", desk);
+
+// What the signed-in trainee has been asked to take by their manager.
+app.get("/api/assignments", requireUser, async (c) => {
+  const user = c.get("user");
+  let t = await traineeForUser(user.id).catch(() => null);
+  if (!t && config.demoEnrol) {
+    // The demo service enrols every tester in the sample centre, so scheduled checks show up.
+    await linkTrainee(await seedSampleCentre(), user.id, user.name || "Test trainee").catch(() => null);
+    t = await traineeForUser(user.id).catch(() => null);
+  }
+  if (!t) return c.json({ assignments: [] });
+  return c.json({ centre: t.centreName, assignments: await assignmentsForTrainee(t.traineeId) });
+});
+
+/* ----------------------------------------------------------- live call -- */
+
+// The live interview: one WebSocket per call. The first message is
+// {type:"hello", token, setup, interviewId?}; the token never goes in the URL.
+// After that: binary frames are the mic (16 kHz PCM) and JSON frames are events.
+// Going out: JSON events, and binary panel audio (4-byte turn number + 24 kHz PCM).
+app.get(
+  "/api/live",
+  upgradeWebSocket(() => {
+    let interview: Interview | null = null;
+    let starting = false;
+    return {
+      async onMessage(evt, ws) {
+        if (typeof evt.data !== "string") {
+          interview?.audioIn(Buffer.from(evt.data as ArrayBuffer));
+          return;
+        }
+        let m: Record<string, unknown>;
+        try {
+          m = JSON.parse(evt.data);
+        } catch {
+          return;
+        }
+        if (interview) {
+          interview.onClientMessage(m);
+          return;
+        }
+        if (m.type !== "hello" || starting) return;
+        starting = true;
+        const refuse = (message: string, kind: string) => {
+          ws.send(JSON.stringify({ type: "error", message, kind, fatal: true }));
+          ws.close(1008, kind);
+        };
+        const id = readSession(typeof m.token === "string" ? m.token : undefined);
+        const user = id ? await getUser(id) : null;
+        if (!user) return refuse("Please sign in again.", "unauthenticated");
+        const setup = LiveSetup.safeParse(m.setup);
+        if (!setup.success) return refuse("Something about this interview's setup is off. Go back and start again.", "bad_setup");
+        if (!(await canStart(user.id))) return refuse("You're out of credits.", "out_of_credits");
+        if (config.dailySpendCapUsd > 0 && (await spentTodayUsd()) >= config.dailySpendCapUsd) {
+          return refuse("Plico is at capacity for today. Interviews open again at midnight.", "daily_cap");
+        }
+        const link: ClientLink = {
+          json: (msg) => ws.send(JSON.stringify(msg)),
+          audio: (turn, pcm) => {
+            const out = Buffer.alloc(4 + pcm.length);
+            out.writeUInt32LE(turn, 0);
+            pcm.copy(out, 4);
+            ws.send(new Uint8Array(out.buffer, out.byteOffset, out.byteLength));
+          },
+        };
+        try {
+          const resumeId = typeof m.interviewId === "string" ? m.interviewId : "";
+          interview = resumeId
+            ? await Interview.resume(user.id, resumeId, setup.data, link)
+            : await Interview.start(user.id, setup.data, link);
+          if (!interview) return refuse("That interview has ended. Start a new one.", "ended");
+        } catch (err) {
+          console.error("[live] start failed:", (err as Error).message);
+          return refuse("Couldn't connect the panel. Try again in a moment.", "unavailable");
+        }
+      },
+      onClose() {
+        interview?.detach();
+        interview = null;
+      },
+    };
+  }),
+);
+
+/* -------------------------------------------------------- live reports -- */
+
+// The report, judged from the recording: every exchange, for content and delivery.
+// POST starts it in the background and returns at once; GET says pending, ready or failed.
+const writing = new Set<string>();
+
+async function writeReport(id: string, userId: string) {
+  const row = await loadInterview(id, userId);
+  if (!row) throw new Error("not found");
+  const s = row.state as unknown as Snapshot;
+  const t = { route: "live_report", session: id, meter: { usd: 0 } };
+  try {
+    const p = reportPrompt({
+      role: s.role ?? "",
+      panel: s.panel ?? [],
+      questions: s.questions ?? [],
+      transcript: s.transcript ?? [],
+      hasAudio: (s.recordings ?? []).length > 0,
+      flags: s.flags ?? [],
+    });
+    const report = await generateJSON<Record<string, unknown>>(
+      { ...p, files: (s.recordings ?? []).map((o) => ({ mimeType: "audio/wav", fileUri: recordingUri(o) })) },
+      t,
+    );
+    await saveInterviewReport(id, userId, report);
+    await setReportStatus(id, "ready");
+  } catch (err) {
+    console.error(`[report ${id.slice(0, 8)}]`, (err as Error).message);
+    await setReportStatus(id, "failed").catch(() => {});
+  } finally {
+    writing.delete(id);
+    await chargeUser(userId, t.meter.usd, `live_report:${id}`).catch(() => {});
+  }
+}
+
+// The Reports tab: past interviews, newest first. Calls with no question answered are left out.
+app.get("/api/interviews", requireUser, async (c) => {
+  const all = await listInterviews(c.get("user").id);
+  return c.json({ interviews: all.filter((x) => x.questions > 0 || x.report !== "none") });
+});
+
+app.post("/api/live/:id/report", requireUser, async (c) => {
+  const user = c.get("user");
+  const id = c.req.param("id") ?? "";
+  const state = await reportState(id, user.id).catch(() => null);
+  if (!state) return c.json({ error: "Interview not found." }, 404);
+  if (state.report) return c.json({ status: "ready", report: state.report });
+  if (writing.has(id) || state.status === "pending") return c.json({ status: "pending" });
+  if (user.balanceMilli <= 0) return c.json({ error: "You're out of credits.", kind: "out_of_credits" }, 402);
+  writing.add(id);
+  await setReportStatus(id, "pending");
+  void writeReport(id, user.id);
+  return c.json({ status: "pending" });
+});
+
+app.get("/api/live/:id/report", requireUser, async (c) => {
+  const user = c.get("user");
+  const id = c.req.param("id") ?? "";
+  const state = await reportState(id, user.id).catch(() => null);
+  if (!state) return c.json({ error: "Interview not found." }, 404);
+  if (state.report) return c.json({ status: "ready", report: state.report, balance: round(((await getUser(user.id))?.balanceMilli ?? 0) / MILLI) });
+  // A report that was "pending" on an instance that has since gone away: start it again.
+  if (state.status === "pending" && !writing.has(id)) {
+    writing.add(id);
+    void writeReport(id, user.id);
+  }
+  return c.json({ status: state.status ?? "none" });
+});
+
+// "How real did it feel?" from the end-of-call screen.
+app.post("/api/live/:id/feedback", requireUser, async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object") return c.json({ error: "Invalid request" }, 400);
+  await saveInterviewFeedback(c.req.param("id") ?? "", c.get("user").id, body).catch(() => {});
+  return c.json({ ok: true });
+});
+
+// Links to play the recording back, valid for an hour. The session token never goes in a URL.
+app.post("/api/live/:id/recording", requireUser, async (c) => {
+  const id = c.req.param("id") ?? "";
+  const row = await loadInterview(id, c.get("user").id).catch(() => null);
+  if (!row) return c.json({ error: "Interview not found." }, 404);
+  const parts = ((row.state as unknown as Snapshot).recordings ?? []).map((_, n) => playbackLink(id, n));
+  return c.json({ parts });
+});
+
+app.get("/api/recording/:id/:part", async (c) => {
+  const id = c.req.param("id") ?? "";
+  const part = Number(c.req.param("part"));
+  if (!Number.isInteger(part) || !playbackOk(id, part, c.req.query("exp") ?? "", c.req.query("k") ?? "")) {
+    return c.json({ error: "This link has expired. Open the report again." }, 403);
+  }
+  const res = await fetchRecording(recordingObject(id, part));
+  if (!res.ok || !res.body) return c.json({ error: "Recording not found." }, 404);
+  return new Response(res.body, {
+    headers: { "Content-Type": "audio/wav", "Cache-Control": "private, max-age=3600", "Content-Disposition": `inline; filename="plico-interview-${part + 1}.wav"` },
+  });
+});
+
+/* ------------------------------------------------------- live call logs -- */
+
+// The full record of live interviews, for finding and fixing flaws. Admin only.
+const adminOk = (c: Context) => {
+  const key = process.env.ADMIN_KEY?.trim();
+  return Boolean(key) && c.req.header("x-admin-key") === key;
+};
+
+app.get("/api/admin/interviews", async (c) => {
+  if (!adminOk(c)) return c.json({ error: "Not found" }, 404);
+  return c.json({ interviews: await recentInterviews(Math.min(200, Number(c.req.query("limit") ?? 30))) });
+});
+
+app.get("/api/admin/interviews/:id/log", async (c) => {
+  if (!adminOk(c)) return c.json({ error: "Not found" }, 404);
+  return c.json({ events: await interviewLog(c.req.param("id") ?? "") });
+});
+
 /* ------------------------------------------------------------- web app -- */
 
 // The Flutter web build, when deployed alongside the API (server/web).
@@ -773,6 +1123,10 @@ if (existsSync("./web/index.html")) {
     c.header("Cache-Control", "no-cache");
   };
   app.use("/*", serveStatic({ root: "./web", onFound: noCache }));
+  // The landing page lives at /, the app under /app/. App routes fall back to the
+  // app; anything else to the landing page.
+  app.get("/app", (c) => c.redirect(`/app/${new URL(c.req.url).search}`, 301));
+  app.get("/app/*", serveStatic({ path: "./web/app/index.html", onFound: noCache }));
   app.get("*", serveStatic({ path: "./web/index.html", onFound: noCache }));
 }
 
@@ -781,7 +1135,8 @@ if (existsSync("./web/index.html")) {
 if (process.env.NODE_ENV !== "test") {
   if (config.databaseUrl) await migrate();
   else console.warn("DATABASE_URL is not set: sign-in and class endpoints will fail.");
-  serve({ fetch: app.fetch, port: config.port }, (info) => {
+  const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     console.log(`Plico API on http://localhost:${info.port}`);
   });
+  injectWebSocket(server);
 }

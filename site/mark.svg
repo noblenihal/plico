@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 120" role="img" aria-label="Plico">
+  <defs>
+    <path id="p" fill-rule="evenodd" d="M24 0 H58 A40 40 0 0 1 58 80 H44 V108 A12 12 0 0 1 32 120 H26 A12 12 0 0 1 14 108 V10 A10 10 0 0 1 24 0 Z M44 24 V56 H56 A16 16 0 0 0 56 24 Z"/>
+    <clipPath id="before"><path d="M0 0 H66 L14 100 H0 Z"/></clipPath>
+    <clipPath id="after"><path d="M66 0 H100 V120 H0 V100 H14 Z"/></clipPath>
+  </defs>
+  <use href="#p" fill="#4a6196" clip-path="url(#before)"/>
+  <use href="#p" fill="#f4eddb" clip-path="url(#after)"/>
+  <path d="M66 0 C42 10 24 46 14 100 L66 0 Z" fill="#e67354"/>
+</svg>

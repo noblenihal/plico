@@ -44,7 +44,12 @@ class JudgeResult {
     required this.followUp,
     required this.alsoCleared,
     required this.charge,
+    this.mood = 'neutral',
   });
+
+  /// How the interviewer reacted: satisfied, neutral, confused, wants_clarity,
+  /// not_convinced, annoyed or hinting.
+  final String mood;
   final bool resolved;
   final String reply;
   final String gap;
@@ -121,14 +126,14 @@ class Api {
     );
   }
 
-  Future<Map<String, Object?>> _send(String method, String path, [Map<String, Object?>? body]) async {
+  Future<Map<String, Object?>> _send(String method, String path, [Map<String, Object?>? body, Duration timeout = const Duration(seconds: 70)]) async {
     final http.Response res;
     try {
       final uri = Uri.parse('$base$path');
       final req = method == 'GET'
           ? _http.get(uri, headers: _headers)
           : _http.post(uri, headers: _headers, body: jsonEncode(body ?? const {}));
-      res = await req.timeout(const Duration(seconds: 70));
+      res = await req.timeout(timeout);
     } on TimeoutException {
       throw ApiException('That took too long. Try again.', kind: 'timeout');
     } catch (_) {
@@ -185,6 +190,54 @@ class Api {
   Future<SignInResult> signInPassword(String email, String password) async =>
       _signedIn(await _post('/api/auth/password', {'email': email, 'password': password}));
 
+  Future<SignInResult> signInGuest() async => _signedIn(await _post('/api/auth/guest', {}));
+
+  /// Starts writing the report for a live interview, judged from its recording, in the background.
+  /// Returns its status ("pending" or "ready") and the report once it's ready.
+  Future<({String status, Map<String, Object?>? report})> startLiveReport(String interviewId) async =>
+      _reportState(await _post('/api/live/$interviewId/report', {}));
+
+  Future<({String status, Map<String, Object?>? report})> liveReportStatus(String interviewId) async {
+    final j = await _send('GET', '/api/live/$interviewId/report');
+    final balance = (j['balance'] as num?)?.toDouble();
+    if (balance != null) lastBalance = balance;
+    return _reportState(j);
+  }
+
+  ({String status, Map<String, Object?>? report}) _reportState(Map<String, Object?> j) =>
+      (status: j['status'] as String? ?? 'none', report: j['report'] is Map ? (j['report'] as Map).cast<String, Object?>() : null);
+
+  /// The last balance a report check reported, for the app to pick up.
+  double? lastBalance;
+
+  /// Past live interviews, newest first, with each report's status ("ready", "pending", "failed" or "none").
+  Future<List<Map<String, Object?>>> interviews() async {
+    final j = await _send('GET', '/api/interviews');
+    return [for (final a in (j['interviews'] as List? ?? const [])) (a as Map).cast<String, Object?>()];
+  }
+
+  /// Checks a manager scheduled for the signed-in trainee.
+  Future<({String centre, List<Map<String, Object?>> items})> assignments() async {
+    final j = await _send('GET', '/api/assignments');
+    return (
+      centre: j['centre'] as String? ?? '',
+      items: [for (final a in (j['assignments'] as List? ?? const [])) (a as Map).cast<String, Object?>()],
+    );
+  }
+
+  /// "How real did it feel?" from the end-of-call screen.
+  Future<void> liveFeedback(String interviewId, Map<String, Object?> feedback) async {
+    try {
+      await _post('/api/live/$interviewId/feedback', feedback);
+    } catch (_) {}
+  }
+
+  /// Links that play the interview's recording, one per part; each works for an hour.
+  Future<List<String>> recordingLinks(String interviewId) async {
+    final j = await _post('/api/live/$interviewId/recording', {});
+    return [for (final p in (j['parts'] as List? ?? const [])) '$base$p'];
+  }
+
   Future<SignInResult> signInDev(String email, String name, {String? referralCode}) async => _signedIn(await _post(
         '/api/auth/dev',
         {
@@ -203,8 +256,14 @@ class Api {
 
   /* ------------------------------------------------------------- class -- */
 
-  Future<TopicResult> topic(String topic, Level level, Lang language) async {
-    final j = await _post('/api/topic', {'topic': topic, 'level': level.api, 'language': language.api});
+  Future<TopicResult> topic(String topic, Level level, Lang language, {Prep prep = Prep.empty, Round round = Round.general}) async {
+    final j = await _post('/api/topic', {
+      'topic': topic,
+      'level': level.api,
+      'language': language.api,
+      'material': prep.toApi(),
+      'round': round.api,
+    });
     return TopicResult(
       j['verdict'] as String? ?? 'UNINTELLIGIBLE',
       j['reason'] as String? ?? '',
@@ -227,10 +286,16 @@ class Api {
     int maxPerStudent = 3,
     String style = '',
     bool auto = false,
+    bool opening = false,
+    Prep prep = Prep.empty,
+    Round round = Round.general,
   }) async {
     final j = await _post('/api/doubts', {
+      'round': round.api,
       if (style.isNotEmpty) 'style': style,
       'auto': auto,
+      'opening': opening,
+      'material': prep.toApi(),
       'topic': topic,
       'level': level.api,
       'language': language.api,
@@ -257,8 +322,20 @@ class Api {
     required Doubt doubt,
     required String answer,
     required List<Doubt> open,
+    Prep prep = Prep.empty,
+    Map<String, Object?>? workspace,
+    bool mayHint = false,
+    Round round = Round.general,
   }) async {
     final j = await _post('/api/judge', {
+      'round': round.api,
+      'material': prep.toApi(),
+      'mayHint': mayHint,
+      if (workspace != null)
+        'workspace': {
+          for (final e in workspace.entries)
+            e.key: e.value is Uint8List ? base64Encode(e.value! as Uint8List) : e.value,
+        },
       'topic': topic,
       'level': level.api,
       'language': language.api,
@@ -280,6 +357,7 @@ class Api {
     final f = j['followUp'];
     return JudgeResult(
       resolved: j['resolved'] == true,
+      mood: j['mood'] as String? ?? 'neutral',
       reply: j['reply'] as String? ?? '',
       gap: j['gap'] as String? ?? '',
       followUp: f is Map ? FollowUp(f['question'] as String? ?? '', f['lookingFor'] as String? ?? '') : null,
@@ -371,6 +449,23 @@ class Api {
       'topic': topic,
     });
     return (text: j['text'] as String? ?? '', charge: _charge(j));
+  }
+
+  /// A CV, job description or notes file turned into text. Text and Word files are
+  /// free; PDFs and images are read by the AI and charged like any call.
+  Future<({String text, bool truncated, Charge charge})> readMaterial({
+    required String kind,
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+  }) async {
+    final j = await _post('/api/material', {
+      'kind': kind,
+      'name': name,
+      'mime': mime,
+      'data': base64Encode(bytes),
+    });
+    return (text: j['text'] as String? ?? '', truncated: j['truncated'] == true, charge: _charge(j));
   }
 
   /// One spoken line as WAV bytes, with what it cost.

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plico · Mock interviews with an AI panel</title>
+  <meta name="description" content="Rehearse your exact interview with a panel that asks, follows up and pushes back. 100 free credits.">
+  <meta name="theme-color" content="#11182b">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Plico">
+  <meta property="og:url" content="https://plico.live/">
+  <meta property="og:title" content="Plico · Mock interviews with an AI panel">
+  <meta property="og:description" content="Rehearse your exact interview with a panel that asks, follows up and pushes back. 100 free credits.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="/app/favicon.png">
+  <link rel="apple-touch-icon" href="/app/icons/Icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&family=Lexend:wght@400;700&display=swap">
+  <link rel="stylesheet" href="landing.css">
+  <script>
+    // Signed in already? Go straight to the app, keeping any invite code.
+    // ?landing shows this page even when signed in.
+    try { if (!/[?&]landing\b/.test(location.search) && localStorage.getItem('flutter.token')) location.replace('/app/' + location.search); } catch (e) {}
+  </script>
+</head>
+<body>
+  <a class="offer" href="/app/" data-keep-query>100 free credits for the first 100 people. No card needed.</a>
+  <header class="nav container">
+    <a class="brand" href="/" aria-label="Plico home">
+      <img src="mark.svg" alt="" width="28" height="34">
+      <span class="wordmark">Plico</span>
+    </a>
+    <a class="btn btn-quiet" href="/app/" data-keep-query>Sign in</a>
+  </header>
+
+  <main>
+    <section class="hero container" aria-labelledby="hero-head">
+      <div class="hero-copy">
+        <h1 id="hero-head">Face the panel before the real one.</h1>
+        <p class="lede">Rehearse your exact interview: the questions, the follow-ups, the pressure.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="/app/" data-keep-query>Start a mock interview</a>
+        </div>
+      </div>
+
+      <figure class="call" data-slot="hero-call" data-kind="product" data-alt="The Plico call screen: four interviewers on a video call, one with a raised hand, and the question being asked">
+        <div class="tiles">
+          <div class="tile"><img src="p/riya.jpg" alt="" width="320" height="320"><span class="name">Riya</span></div>
+          <div class="tile is-asking"><img src="p/tanmay.jpg" alt="" width="320" height="320"><span class="name">Tanmay</span><span class="hand" aria-hidden="true">?</span></div>
+          <div class="tile"><img src="p/iyer.jpg" alt="" width="320" height="320"><span class="name">Dr. Iyer</span></div>
+          <div class="tile"><img src="p/kiara.jpg" alt="" width="320" height="320"><span class="name">Kiara</span></div>
+        </div>
+        <figcaption class="caption">
+          <span class="who">Tanmay, the hiring manager</span>
+          <span class="said">“Walk me through the payments API you built. What did you own, and what changed after it shipped?”</span>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="prep container" aria-labelledby="prep-head">
+      <div class="split">
+      <div class="section-head">
+        <h2 id="prep-head">Asked about your work, not a generic list</h2>
+        <p>Add your CV or the job description, and the panel asks about your projects and the skills the role needs.</p>
+      </div>
+      <div class="setup" data-slot="setup" data-kind="product" data-alt="The Plico setup screen with a role typed in and a CV and job description added">
+        <p class="setup-q">What is the interview for?</p>
+        <div class="field">Frontend engineer at a fintech startup</div>
+        <ul class="chips" aria-label="Material added">
+          <li class="chip done">resume-2026.pdf</li>
+          <li class="chip done">Job description added</li>
+          <li class="chip">Notes</li>
+        </ul>
+        <span class="btn btn-primary btn-static">Start interview</span>
+      </div>
+      </div>
+    </section>
+
+    <section class="talk container" aria-labelledby="talk-head">
+      <div class="split">
+      <div class="section-head">
+        <h2 id="talk-head">Follow-ups that don’t let you off easy</h2>
+        <p>Vague answer? They ask for the number. Dodge? They bring you back. In English, Hindi or Hinglish.</p>
+      </div>
+      <ol class="transcript">
+        <li class="line panel"><img src="p/riya.jpg" alt="" width="44" height="44"><div><b>Riya</b><p>Tell me about yourself, and why this role.</p></div></li>
+        <li class="line you"><div><b>You</b><p>I build checkout flows. Last year I rebuilt ours in React and cut drop-offs.</p></div></li>
+        <li class="line panel"><img src="p/iyer.jpg" alt="" width="44" height="44"><div><b>Dr. Iyer</b><p>Cut them by how much, and how did you measure it?</p></div></li>
+        <li class="line panel raised"><img src="p/kiara.jpg" alt="" width="44" height="44"><div><b>Kiara</b><p>So the rebuild was mostly about speed, right?</p></div></li>
+      </ol>
+      </div>
+    </section>
+
+    <section class="panels container" aria-labelledby="panels-head">
+      <div class="section-head">
+        <h2 id="panels-head">Choose who interviews you</h2>
+        <p>A ready-made panel, a one-on-one, or interviewers you make yourself.</p>
+      </div>
+      <ul class="panel-list">
+        <li><span class="faces"><img src="p/raghavan.jpg" alt="" width="40" height="40"><img src="p/kulkarni.jpg" alt="" width="40" height="40"><img src="p/iyer.jpg" alt="" width="40" height="40"></span><b>Government or PSU board</b><span>Background, awareness, ethics</span></li>
+        <li><span class="faces"><img src="p/dsouza.jpg" alt="" width="40" height="40"><img src="p/riya.jpg" alt="" width="40" height="40"></span><b>IT services campus round</b><span>Fundamentals and your final-year project</span></li>
+        <li><span class="faces"><img src="p/arjun.jpg" alt="" width="40" height="40"><img src="p/kiara.jpg" alt="" width="40" height="40"></span><b>Startup founder</b><span>Ownership, speed, why a startup</span></li>
+        <li><span class="faces"><img src="p/eleanor.jpg" alt="" width="40" height="40"><img src="p/tanmay.jpg" alt="" width="40" height="40"></span><b>Consulting case interview</b><span>Structure, estimates, a recommendation</span></li>
+        <li><span class="faces"><img src="p/jordan.jpg" alt="" width="40" height="40"><img src="p/sam.jpg" alt="" width="40" height="40"></span><b>US big-tech loop</b><span>A hiring manager and a bar raiser</span></li>
+      </ul>
+    </section>
+
+    <section class="board container" aria-labelledby="board-head">
+      <div class="split flip">
+      <div class="section-head">
+        <h2 id="board-head">Code, sketches and case notes on one board</h2>
+        <p>DSA, system design, SQL or a product case: the interviewer writes the problem, you work it out on the board.</p>
+      </div>
+      <div class="editor" data-slot="board" data-kind="product" data-alt="The shared board with a coding problem written by an interviewer and the candidate's answer">
+        <div class="editor-bar"><span class="tab on">Code</span><span class="tab">Sketch</span><span class="tab">Notes</span><span class="lock">Kiara is writing on the board</span></div>
+<pre><code><span class="c"># Kiara: return the first payment that appears twice.</span>
+def first_repeat(payments):
+    seen = set()
+    for p in payments:
+        if p in seen:
+            return p
+        seen.add(p)
+    return None</code></pre>
+      </div>
+      </div>
+    </section>
+
+    <section class="report container" aria-labelledby="report-head">
+      <h2 id="report-head">Know what to fix before the real one</h2>
+      <p>A report on every answer and what to prepare next. About one credit, only when you ask for it.</p>
+    </section>
+
+    <section class="close" aria-labelledby="close-head">
+      <div class="container close-inner">
+        <h2 id="close-head">Your first hour is on us</h2>
+        <p>100 free credits, about an hour of practice. Credit packs from ₹49 are coming soon.</p>
+        <a class="btn btn-primary" href="/app/" data-keep-query>Start a mock interview</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot container">
+    <a class="brand" href="/" aria-label="Plico home"><img src="mark.svg" alt="" width="22" height="27"><span class="wordmark">Plico</span></a>
+    <nav aria-label="Policies">
+      <a href="/terms.html">Terms</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="/refunds.html">Refunds</a>
+      <a href="/contact.html">Contact</a>
+    </nav>
+    <p class="operator">Plico is run by Noble LLM Studio, New Delhi.</p>
+  </footer>
+
+  <script>
+    // Carry an invite code (?ref=…) into the app.
+    document.querySelectorAll('[data-keep-query]').forEach((a) => { a.href = '/app/' + location.search; });
+  </script>
+  <script>window.hallmarkSlots = (m) => { for (const [k, v] of Object.entries(m)) { const s = document.querySelector(`[data-slot="${k}"]`); if (!s) continue; const im = new Image(); im.src = typeof v === 'string' ? v : v.src; im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || ''; s.querySelectorAll(':scope > img').forEach((o) => o.remove()); s.prepend(im); } };
+document.querySelectorAll('[data-slot] img').forEach((i) => { if (i.complete && !i.naturalWidth) i.remove(); else i.addEventListener('error', () => i.remove(), { once: true }); });</script>
+</body>
+</html>

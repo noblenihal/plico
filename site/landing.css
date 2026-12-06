@@ -1,0 +1,408 @@
+/* Hallmark · shape: the interview room · genre: modern-minimal · theme: custom · job: try · idea: "You meet the actual panel, face to face, before you ever sign in" · vibe: "a calm room before the real interview"
+ * paper: oklch(21.3% 0.039 268) · accent: oklch(79.7% 0.148 67) · display: Lexend · body: Figtree · hero: copy beside the live call, four interviewers and the question being asked · nav: wordmark and one sign-in link · footer: wordmark, policy links, operator line · imagery: the product built (call, setup, transcript, board) with the owner's generated interviewer portraits · signature: the panel on a call, Tanmay's hand up, his question in the caption
+ * axes: dark/grotesk-geometric/warm · posture: full palette (navy field, amber signal, coral seal on the wordmark, cream band for the close) · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H5 E4 S5 R4 V4 · weakest: E, the built call stands in for a capture; it sits in a data-slot so a screenshot of a real call replaces it */
+/* Hallmark · waive 84 · the call, setup and board are built in slots · capturing the live app would show the owner's name, credits and invite code */
+@import url("./tokens.css");
+@import url("./base.css");
+
+:root {
+  --nav-h: 72px;
+  --tile-gap: 10px;
+  --measure-head: 18ch;
+}
+
+/* ------------------------------------------------------------- chrome -- */
+
+/* The offer, one line across the top, linking to the app. */
+.offer {
+  display: block;
+  padding: var(--space-xs) var(--space-md);
+  text-align: center;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--color-cleared-well);
+  color: var(--color-cleared);
+  transition: background-color var(--dur-short) var(--ease-out);
+}
+
+.offer:hover { background: color-mix(in oklab, var(--color-cleared-well) 80%, var(--color-cleared)); }
+.offer:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+
+.nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--nav-h);
+  padding-block: var(--space-md);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  text-decoration: none;
+}
+
+.wordmark {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-xl);
+  letter-spacing: -0.02em;
+  color: var(--color-brand);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 var(--space-lg);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: var(--text-md);
+  text-decoration: none;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
+}
+
+.btn-primary {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.btn-primary:hover { background: color-mix(in oklab, var(--color-accent) 88%, var(--color-ink)); }
+.btn-primary:active { background: color-mix(in oklab, var(--color-accent) 86%, var(--color-accent-ink)); }
+
+.btn-quiet {
+  min-height: 44px;
+  color: var(--color-ink);
+  border-color: var(--color-rule);
+}
+
+.btn-quiet:hover { border-color: var(--color-muted); }
+.btn-quiet:active { background: var(--color-paper-2); }
+
+.btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+
+.btn-static { pointer-events: none; }
+
+/* --------------------------------------------------------------- hero -- */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-2xl);
+  align-items: center;
+  min-height: calc(100svh - var(--nav-h));
+  padding-block: var(--space-xl) var(--space-2xl);
+}
+
+.hero h1 {
+  font-size: var(--text-display);
+  line-height: 1.04;
+  letter-spacing: var(--tracking-display);
+  max-width: 13ch;
+}
+
+.lede {
+  margin-top: var(--space-lg);
+  font-size: var(--text-lead);
+  color: var(--color-ink-2);
+  max-width: 34ch;
+}
+
+.actions { margin-top: var(--space-xl); }
+
+.terms {
+  margin-top: var(--space-sm);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+/* The call: four interviewers, one with a hand up, and what is being asked. */
+.call {
+  margin: 0;
+  padding: var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-rule);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tile-gap);
+}
+
+.tile {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-tile);
+  overflow: hidden;
+  background: var(--color-paper-2);
+}
+
+.tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 30%;
+}
+
+.tile.is-asking { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+
+.name {
+  position: absolute;
+  left: var(--space-xs);
+  bottom: var(--space-xs);
+  padding: var(--space-2xs) var(--space-xs);
+  border-radius: 8px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  background: color-mix(in oklab, var(--color-canvas) 78%, transparent);
+  color: var(--color-ink);
+}
+
+.hand {
+  position: absolute;
+  top: var(--space-xs);
+  right: var(--space-xs);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.caption {
+  display: grid;
+  gap: var(--space-2xs);
+  margin-top: var(--space-md);
+  padding: var(--space-sm) var(--space-xs) var(--space-2xs);
+}
+
+.who { font-size: var(--text-sm); color: var(--color-accent); font-weight: 600; }
+.said { font-size: var(--text-lg); line-height: 1.4; color: var(--color-ink); max-width: 48ch; }
+
+/* ----------------------------------------------------------- sections -- */
+
+.section-head {
+  display: grid;
+  gap: var(--space-md);
+  margin-bottom: var(--space-2xl);
+}
+
+.section-head h2,
+.report h2,
+.close h2 {
+  font-size: var(--text-section);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  max-width: var(--measure-head);
+}
+
+.section-head p,
+.report p,
+.close p {
+  font-size: var(--text-lead);
+  color: var(--color-ink-2);
+  max-width: 52ch;
+}
+
+.prep { padding-top: var(--section-gap-s); }
+.talk { padding-top: var(--section-gap); }
+.panels { padding-top: var(--section-gap); }
+.board { padding-top: var(--section-gap-l); }
+.report { padding-top: var(--section-gap); padding-bottom: var(--section-gap); }
+
+/* Head beside its picture; the board flips it. */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--space-2xl);
+  align-items: center;
+}
+
+.split .section-head { margin-bottom: 0; }
+.split.flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.split.flip .section-head { order: 2; }
+.talk .split { align-items: start; }
+.talk .section-head { position: sticky; top: var(--space-xl); }
+
+/* Setup, as the app shows it. */
+.setup {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-xl);
+  border-radius: var(--radius-card);
+  background: var(--color-paper-2);
+}
+
+.setup-q { font-family: var(--font-display); font-weight: 700; font-size: var(--text-2xl); }
+
+.field {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-lg);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-rule);
+  background: var(--color-paper);
+  font-size: var(--text-lg);
+}
+
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); padding: 0; margin: 0; list-style: none; }
+
+.chip {
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-rule);
+  font-size: var(--text-sm);
+  color: var(--color-ink-2);
+}
+
+.chip.done { border-color: var(--color-cleared); color: var(--color-ink); }
+
+.setup .btn { justify-self: start; }
+
+/* The conversation, line by line. */
+.transcript {
+  display: grid;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  max-width: 900px;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: var(--space-md);
+  align-items: start;
+  padding: var(--space-lg) 0;
+  border-top: 1px solid var(--color-rule);
+}
+
+.line img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; object-position: 50% 30%; }
+.line b { font-size: var(--text-sm); color: var(--color-ink-2); }
+.line p { margin-top: var(--space-2xs); font-size: var(--text-xl); line-height: 1.35; }
+
+.line.you { grid-template-columns: minmax(0, 1fr); padding-left: calc(44px + var(--space-md)); }
+.line.you p { color: var(--color-cream); }
+.line.raised b::after { content: ", hand up"; color: var(--color-accent); font-weight: 600; }
+
+/* Ready-made panels, as rows. */
+.panel-list { display: grid; padding: 0; margin: 0; list-style: none; }
+
+.panel-list li {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: var(--space-lg);
+  align-items: center;
+  padding: var(--space-lg) 0;
+  border-top: 1px solid var(--color-rule);
+}
+
+.panel-list li:last-child { border-bottom: 1px solid var(--color-rule); }
+.panel-list b { font-family: var(--font-display); font-size: var(--text-title); font-weight: 700; }
+.panel-list span:last-child { color: var(--color-ink-2); }
+
+.faces { display: flex; }
+.faces img {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 30%;
+  border: 2px solid var(--color-paper);
+  margin-left: calc(var(--space-sm) * -1);
+  flex-shrink: 0;
+}
+.faces img:first-child { margin-left: 0; }
+
+/* The shared board. Code is the material here, so it is set in mono. */
+.editor {
+  border-radius: var(--radius-card);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-rule);
+  max-width: 900px;
+}
+
+.editor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  align-items: center;
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.tab { padding: var(--space-2xs) var(--space-sm); border-radius: 8px; font-size: var(--text-sm); color: var(--color-ink-2); }
+.tab.on { background: var(--color-paper-3); color: var(--color-ink); }
+.lock { margin-left: auto; font-size: var(--text-sm); color: var(--color-accent); }
+
+.editor pre {
+  margin: 0;
+  padding: var(--space-lg);
+  overflow-x: auto;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: var(--text-md);
+  line-height: 1.6;
+  color: var(--color-ink);
+}
+
+.editor .c { color: var(--color-muted); }
+
+/* The close: a change of paper. */
+.close {
+  background: var(--color-cream);
+  color: var(--color-cream-ink);
+  padding-block: var(--section-gap);
+}
+
+.close-inner { display: grid; gap: var(--space-lg); justify-items: start; }
+.close p { color: color-mix(in oklab, var(--color-cream-ink) 78%, var(--color-cream)); }
+.close .btn:focus-visible { outline-color: var(--color-cream-ink); }
+
+/* ------------------------------------------------------------- footer -- */
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-lg) var(--space-xl);
+  padding-block: var(--space-2xl);
+}
+
+.foot .wordmark { font-size: var(--text-lg); }
+.foot nav { display: flex; flex-wrap: wrap; gap: var(--space-lg); }
+.foot nav a { color: var(--color-ink-2); text-decoration: none; font-size: var(--text-sm); }
+.foot nav a:hover { color: var(--color-ink); text-decoration: underline; }
+.foot nav a:focus-visible, .brand:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; border-radius: 4px; }
+.operator { margin-left: auto; font-size: var(--text-sm); color: var(--color-muted); }
+
+/* ------------------------------------------------------------- phones -- */
+
+@media (max-width: 60rem) {
+  .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: var(--space-xl); }
+  .split, .split.flip { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); }
+  .split.flip .section-head { order: 0; }
+  .talk .section-head { position: static; }
+  .panel-list li { grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
+  .operator { margin-left: 0; }
+}
+
+@media (max-width: 40rem) {
+  .setup { padding: var(--space-lg); }
+  .line p { font-size: var(--text-lg); }
+  .line.you { padding-left: 0; }
+  .said { font-size: var(--text-md); }
+}

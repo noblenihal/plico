@@ -3,3 +3,7 @@ node_modules
 usage.jsonl
 dist
 src/**/*.test.ts
+web/test/
+web/live_test.html
+scripts/
+harness-out/

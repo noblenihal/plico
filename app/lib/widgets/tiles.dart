@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -20,7 +21,19 @@ class StudentTile extends StatelessWidget {
     required this.satisfied,
     required this.textMode,
     required this.onTap,
+    this.mood,
+    this.upNext = false,
+    this.takingNotes = false,
   });
+
+  /// This interviewer asks next.
+  final bool upNext;
+
+  /// The candidate is answering someone else: this one is listening and noting.
+  final bool takingNotes;
+
+  /// How this interviewer just reacted (shown for a few seconds), or null.
+  final String? mood;
 
   final Student student;
   final bool speaking;
@@ -40,7 +53,7 @@ class StudentTile extends StatelessWidget {
         : thinking
             ? 'thinking'
             : handCount > 0
-                ? 'hand up, $handCount doubt${handCount == 1 ? '' : 's'}${onlySkipped ? ', skipped' : ''}'
+                ? '$handCount question${handCount == 1 ? '' : 's'} waiting${onlySkipped ? ', put off for later' : ''}'
                 : satisfied
                     ? 'satisfied'
                     : 'listening';
@@ -71,8 +84,14 @@ class StudentTile extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (portraitImage(student.portrait) case final image?)
-                  Image(image: image, fit: BoxFit.cover, alignment: const Alignment(0, -0.3), gaplessPlayback: true)
+                if (tileImage(student.portrait) case final image?) ...[
+                  ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                    child: Image(image: image, fit: BoxFit.cover, gaplessPlayback: true),
+                  ),
+                  const ColoredBox(color: Color(0x40000000)),
+                  Image(image: image, fit: BoxFit.contain, gaplessPlayback: true),
+                ]
                 else
                   Center(child: Portrait(student: student, size: 72)),
                 const DecoratedBox(
@@ -97,6 +116,12 @@ class StudentTile extends StatelessWidget {
                       color: C.sky,
                     ),
                   ),
+                if (!speaking && !thinking && moodLabel(mood) == null && upNext)
+                  const Positioned(top: 8, left: 8, child: _Chip(icon: Icons.arrow_forward, text: 'up next', color: C.amberLight))
+                else if (!speaking && !thinking && moodLabel(mood) == null && takingNotes)
+                  const Positioned(top: 8, left: 8, child: _Chip(icon: Icons.edit_note, text: 'taking notes', color: C.subtle)),
+                if (!speaking && !thinking && moodLabel(mood) != null)
+                  Positioned(top: 8, left: 8, child: _Chip(icon: moodIcon(mood!), text: moodLabel(mood)!, color: moodColor(mood))),
                 if (handCount > 0)
                   Positioned(top: 8, right: 8, child: _HandBadge(count: handCount, severity: severity, skipped: onlySkipped))
                 else if (satisfied)
@@ -158,8 +183,7 @@ class YouTile extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, box) {
             final size = (math.min(box.maxWidth, box.maxHeight) * 0.45).clamp(32.0, 68.0);
-            final narrow = box.maxWidth < 150;
-            final name = off ? 'Muted' : narrow ? 'You' : 'You (Speaker)';
+            final name = off ? 'Muted' : 'You';
             return Stack(
               children: [
                 Center(
@@ -177,7 +201,7 @@ class YouTile extends StatelessWidget {
                     child: Container(
                       padding: const EdgeInsets.all(5),
                       decoration: const BoxDecoration(color: C.coral, shape: BoxShape.circle),
-                      child: const Icon(Icons.mic_off, size: 14, color: Colors.white),
+                      child: const Icon(Icons.mic_off, size: 14, color: C.text),
                     ),
                   ),
                 Positioned(
@@ -261,7 +285,7 @@ class _HandBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = skipped ? C.rose : severityColor(severity);
-    final fg = skipped || severity < 3 ? const Color(0xFF1A1200) : Colors.white;
+    final fg = skipped || severity < 3 ? const Color(0xFF1A1200) : C.text;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
@@ -272,11 +296,12 @@ class _HandBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(skipped ? Icons.schedule : Icons.front_hand, size: 15, color: fg),
-          if (count > 1 || skipped) ...[
-            const SizedBox(width: 4),
-            Text(skipped ? 'later' : '$count', style: sans(size: 13, weight: FontWeight.w700, color: fg)),
-          ],
+          Icon(skipped ? Icons.schedule : Icons.chat_bubble_outline, size: 14, color: fg),
+          const SizedBox(width: 4),
+          Text(
+            skipped ? 'later' : count > 1 ? '$count questions' : 'has a question',
+            style: sans(size: 12.5, weight: FontWeight.w700, color: fg),
+          ),
         ],
       ),
     );
@@ -354,3 +379,31 @@ class _WaveState extends State<_Wave> with SingleTickerProviderStateMixin {
     );
   }
 }
+
+
+/// A few words for an interviewer's reaction, shown on their tile.
+String? moodLabel(String? mood) => switch (mood) {
+      'satisfied' => 'satisfied',
+      'confused' => 'confused',
+      'wants_clarity' => 'wants clarity',
+      'not_convinced' => 'not convinced',
+      'annoyed' => 'annoyed',
+      'hinting' => 'giving a hint',
+      _ => null,
+    };
+
+IconData moodIcon(String mood) => switch (mood) {
+      'satisfied' => Icons.check,
+      'confused' => Icons.help_outline,
+      'wants_clarity' => Icons.search,
+      'not_convinced' => Icons.thumb_down_alt_outlined,
+      'annoyed' => Icons.priority_high,
+      _ => Icons.lightbulb_outline,
+    };
+
+Color moodColor(String? mood) => switch (mood) {
+      'satisfied' => C.emeraldLight,
+      'annoyed' || 'not_convinced' => C.coral,
+      'hinting' => C.amberLight,
+      _ => C.sky,
+    };

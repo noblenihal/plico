@@ -70,10 +70,40 @@ export const config = {
       audioOutPer1M: num("PRICE_TTS_AUDIO_OUTPUT_PER_1M", 9),
     },
   },
+  /** Gemini Live (native audio). USD per 1M tokens, by modality; set in env. */
+  live: {
+    model: str("LIVE_MODEL", "gemini-3.8-live"),
+    /** Live is regional; asia-south1 (Mumbai) answered in 0.86 s vs ~2 s from us-central1. */
+    location: str("LIVE_LOCATION", "asia-south1"),
+    /** Silence that ends the candidate's turn. Longer than default so thinking pauses don't count. */
+    silenceMs: num("LIVE_SILENCE_MS", 1300),
+    /** Per question, two silence timeouts. First: quiet this long with the question open gets the one nudge with a hint. */
+    nudgeAfterMs: num("LIVE_NUDGE_AFTER_MS", 10_000),
+    /** Second: still quiet this long after the nudge, the interviewer moves on (neutral, a trace of disappointment). */
+    moveOnAfterMs: num("LIVE_MOVE_ON_AFTER_MS", 6_000),
+    /** Sliding-window compression starts at this many tokens (~25 audio tokens a second). */
+    compressionTokens: num("LIVE_COMPRESSION_TOKENS", 8000),
+    /** Planned questions after the introduction. */
+    questions: num("LIVE_QUESTIONS", 6),
+    maxFollowUps: num("LIVE_MAX_FOLLOW_UPS", 2),
+    prices: {
+      textInPer1M: num("PRICE_LIVE_TEXT_INPUT_PER_1M", 0.75),
+      audioInPer1M: num("PRICE_LIVE_AUDIO_INPUT_PER_1M", 3),
+      textOutPer1M: num("PRICE_LIVE_TEXT_OUTPUT_PER_1M", 4.5),
+      audioOutPer1M: num("PRICE_LIVE_AUDIO_OUTPUT_PER_1M", 12),
+    },
+  },
+
   /** Append-only JSONL of every priced call. Empty disables it. */
   usageLog: str("USAGE_LOG", "usage.jsonl"),
 
   databaseUrl: str("DATABASE_URL"),
+  /** The placement desk's key: the Gemini Enterprise agent sends it as x-desk-key. */
+  deskKey: str("DESK_KEY"),
+  /** Private Cloud Storage bucket for interview recordings. Empty turns recording off. */
+  recordingsBucket: str("RECORDINGS_BUCKET"),
+  /** Demo service only: anyone who starts a live interview becomes a trainee of the sample centre. */
+  demoEnrol: bool("DEMO_ENROL"),
 
   accounts: {
     /** Credits are metered: a call costing this many US dollars uses one credit. */
@@ -95,6 +125,10 @@ export const config = {
     /** One email + password account for app reviewers (Razorpay). Sign-in only. */
     reviewEmail: str("REVIEW_LOGIN_EMAIL").toLowerCase(),
     reviewPassword: str("REVIEW_LOGIN_PASSWORD"),
+    /** "Continue as guest": a fresh account with this many credits, no sign-up. 0 turns it off. */
+    guestCredits: num("GUEST_CREDITS", 50),
+    /** Guest sessions one IP address may start per day. */
+    guestsPerIpPerDay: num("GUESTS_PER_IP_PER_DAY", 3),
   },
 
   /**
