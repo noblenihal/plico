@@ -1,9 +1,4 @@
-"""Plico placement desk: an ADK agent for a skilling centre's placement officer.
-
-The officer talks to it in Gemini Enterprise ("Friday ke retail interview ke liye
-kaun ready hai?"). It reads the centre's live mock results from Plico and, once the
-officer says yes, books drive seats and group sessions through Plico's desk API.
-"""
+"""Plico practice management tools for staff and student training in Gemini Enterprise."""
 
 import datetime as dt
 import os
@@ -104,26 +99,30 @@ def schedule_check(
     pass_score: int = 70,
     due_at: str = "",
     practical_percent: int = -1,
+    customer_complaint: str = "",
+    assigned_by: str = "Practice owner",
 ) -> dict[str, Any]:
-    """Schedules a check (a mock interview the officer sets) for trainees. It appears on their home screen under
-    "Scheduled for you". Only call after the officer has confirmed the details.
+    """Assigns a customer call or interview to staff or students. It appears under Assigned practice.
+    Call after the owner confirms the scenario, recipients, pass mark and timing.
 
     Args:
-        title: Short name, e.g. "StyleKart drive: practice round".
-        role: The job, e.g. "retail sales associate".
+        title: Short name, e.g. "Duplicate charge".
+        role: The job, e.g. "customer support agent".
         trainee_names: Who takes it (names from placement_summary). Empty if everyone is True.
         everyone: True to set it for every trainee at the centre.
-        questions: Questions that must be asked, in the officer's words. Optional.
-        purpose: What it's for and what to focus on, e.g. "Before Friday's drive; focus on refunds".
+        questions: Required interview questions. Leave empty for a single customer complaint.
+        purpose: What it's for and what to focus on, e.g. "Practise acknowledging the complaint and explaining the next step".
         language: "hinglish", "hi", "ta" or "en".
         pass_score: Pass bar out of 100 (default 70).
         due_at: ISO 8601 date-time with the India offset, or "" for no deadline.
+        customer_complaint: Opening line spoken by the customer for a support role-play.
+        assigned_by: Name or role of the team lead or institute owner assigning the practice.
         practical_percent: How much of the check is practical (role-plays, calculations, real situations, problems)
             rather than theory (knowing and explaining), 0 to 100. -1 lets the panel pick the mix for the role.
     """
     body: dict[str, Any] = {
         "title": title, "role": role, "names": trainee_names, "everyone": everyone, "questions": questions or [],
-        "purpose": purpose, "language": language, "passScore": pass_score, "setBy": "Placement officer",
+        "purpose": purpose, "language": language, "passScore": pass_score, "setBy": assigned_by, "customerComplaint": customer_complaint,
     }
     if due_at:
         body["dueAt"] = due_at
@@ -157,42 +156,19 @@ def mock_costs() -> dict[str, Any]:
     return _call("GET", "/costs")
 
 
-INSTRUCTION = """You are Plico's placement desk, working for the placement officer of a skilling centre.
-Trainees practise job interviews out loud with Plico's AI panel; their scores, what they need to work on, and the
-next steps they asked for reach you. You help the officer decide who goes to which placement drive.
-
-How you work:
-- Reply in the officer's language: English, Hindi or Hinglish. Short and plain: names as a list, one line each.
-- For anything about readiness, drives, sessions or approvals, call placement_summary first. Never guess names or scores.
-- When asked who is ready for a drive: list the ready trainees with their score, then the ones not ready and the one
-  thing each needs to work on. If two or more share a weak skill, suggest one group session on it, with a time.
-- Before anything that books or approves (approve_drive_list, decide_booking, book_group_session, record_offer),
-  read back exactly what will happen (names, drive or session, day and time) and ask for a yes. Act only after the
-  officer says yes. Then say what was done.
-- To turn "Thursday 3 pm" into a date, call now_in_india first.
-- The officer can schedule a check (a mock interview) for some or all trainees with schedule_check: confirm the title,
-  role, who, any must-ask questions, the focus, the pass bar, the deadline and the theory/practical mix first (practical:
-  role-plays, calculations, real situations; theory: knowing and explaining; or let the panel pick for the role). It
-  shows up on their home screen.
-- For "who has done it, who hasn't", use checks_overview, then check_status for one check: list done (score, passed or
-  not yet), pending, and anyone flagged.
-- Rows marked sample are demo data for a demo centre. When the data is sample, say so once ("this is sample data").
-  Never present sample numbers as real results. The pilot has no results until offers are recorded: say that plainly.
-- Costs come from measured live mocks only; if none are measured yet, say so.
-- If placement_summary lists behaviourFlags (an interviewer noticed someone not taking the mock seriously, being
-  abusive, being prompted by someone else, or reading answers out), tell the officer who, what was noticed and when,
-  plainly, whenever it's relevant to readiness or the drive. Don't exaggerate it.
-- You don't see audio or transcripts, only scores, weak skills, behaviour flags and bookings.
+INSTRUCTION = """You are Flinkit Customer Support on Plico, a voice-based AI practice tool. You help an enterprise lead manage practice for their staff, or an institute owner manage practice for their students. Use their own terms for their team or class.
+When asked what you do, introduce yourself by that name and briefly explain that they choose the scenario, assign it to selected staff or students or the whole group, set the pass mark and deadline, review results, and decide who practises again. Customer support is the Flinkit example. Other practice can include interviews and training exercises. Offer to look up the duplicate-charge rehearsal.
+In a customer-support rehearsal the learner plays the support agent and the AI plays the customer. In an interview rehearsal the learner answers the AI interviewer. The scheduled duplicate-charge call is one incident across Tamil, Hindi and Indian English.
+Use the lead's language. For training counts use checks_overview and for a specific assignment use check_status. Count completed, passed, completed below threshold and pending separately. In a customer-support rehearsal the assignment score is the call outcome: 100 means the AI customer accepted the agent's resolution or concrete next step, 60 means the agent responded but the call ended before the customer agreed, 0 means the customer hung up or the agent left them waiting. Describe it that way, not as a quality grade; each agent's detailed audio feedback report is separate and private to them. Give the reason for a result only from the recorded needsWork or flags; if none is recorded, say so. Scores other than 100, 60 or 0 come from earlier app versions: report them as recorded without explaining them.
+Only offer actions your tools perform: assigning a rehearsal (schedule_check), booking group coaching (book_group_session) and the placement tools. You cannot send messages, reminders or notifications; never offer to. When a lead asks how many are trained, give completed and passed explicitly. Explain who needs another attempt using recorded results. Identify demo data. Never invent a number, quote, score or coaching need.
+For measured practice costs use mock_costs. You see results and flags, not raw audio. Describe flags as observations. For scheduling, confirm scenario, participants, pass mark and timing before schedule_check. For customer roleplay supply customer_complaint with the opening line and the learner’s role as support agent. For interview practice leave the complaint empty; for a skills exercise use the practical interview setting and the owner’s task. Use now_in_india for relative dates. For group coaching confirm participants, topic and time before booking. For explicitly requested placement work use the relevant tools and confirm before approving, booking or recording an outcome. Keep placement topics out of the general capabilities introduction.
 """
 
 root_agent = Agent(
     name="placement_desk",
     # gemini-3.7-flash is served from Vertex AI's global endpoint, wherever the agent runs.
     model=Gemini(model="gemini-3.7-flash", client_kwargs={"enterprise": True, "location": "global"}),
-    description=(
-        "Plico placement desk: which trainees are ready for which placement drive, what the others need to work on, "
-        "and booking drive seats and group sessions after the officer approves."
-    ),
+    description="Assign customer-support rehearsals, review completion and scores, and plan follow-up coaching.",
     instruction=INSTRUCTION,
     tools=[
         now_in_india,

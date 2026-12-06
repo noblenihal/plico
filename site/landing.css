@@ -14,22 +14,6 @@
 
 /* ------------------------------------------------------------- chrome -- */
 
-/* The offer, one line across the top, linking to the app. */
-.offer {
-  display: block;
-  padding: var(--space-xs) var(--space-md);
-  text-align: center;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  text-decoration: none;
-  background: var(--color-cleared-well);
-  color: var(--color-cleared);
-  transition: background-color var(--dur-short) var(--ease-out);
-}
-
-.offer:hover { background: color-mix(in oklab, var(--color-cleared-well) 80%, var(--color-cleared)); }
-.offer:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-
 .nav {
   display: flex;
   align-items: center;
@@ -87,8 +71,6 @@
 .btn-quiet:active { background: var(--color-paper-2); }
 
 .btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
-
-.btn-static { pointer-events: none; }
 
 /* --------------------------------------------------------------- hero -- */
 
@@ -269,8 +251,6 @@
   color: var(--color-ink-2);
 }
 
-.chip.done { border-color: var(--color-cleared); color: var(--color-ink); }
-
 .setup .btn { justify-self: start; }
 
 /* The conversation, line by line. */
@@ -283,19 +263,14 @@
 }
 
 .line {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: var(--space-md);
-  align-items: start;
   padding: var(--space-lg) 0;
   border-top: 1px solid var(--color-rule);
 }
 
-.line img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; object-position: 50% 30%; }
 .line b { font-size: var(--text-sm); color: var(--color-ink-2); }
 .line p { margin-top: var(--space-2xs); font-size: var(--text-xl); line-height: 1.35; }
 
-.line.you { grid-template-columns: minmax(0, 1fr); padding-left: calc(44px + var(--space-md)); }
+.line.you { padding-left: var(--space-xl); }
 .line.you p { color: var(--color-cream); }
 .line.raised b::after { content: ", hand up"; color: var(--color-accent); font-weight: 600; }
 

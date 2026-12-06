@@ -109,6 +109,101 @@ beforeEach(() => {
 });
 
 describe("live interview state", () => {
+  it("keeps a single customer through the Tamil, Hindi and English support exchanges", async () => {
+    const iv = await Interview.start("u1", {
+      ...setup, assignmentId: "sample-charge-sample-lucknow-multilingual",
+      customerComplaint: "ஒரே ஆர்டருக்கு இரண்டு முறை பணம் எடுத்திருக்கீங்க!", language: "ta",
+      panel: [{ ...setup.panel[0], id: "customer", name: "Customer" }],
+    }, link());
+    const customer = sessions.at(-1)!;
+    try {
+      customer.speak("ஒரே ஆர்டருக்கு இரண்டு முறை பணம் எடுத்திருக்கீங்க!");
+      answer(iv);
+      iv.onClientMessage({ type: "skip" });
+      customer.speak("Dono payment successful hain.");
+      answer(iv);
+      customer.speak("Okay, I will wait for the refund.");
+      answer(iv);
+      expect((await customer.call("close_support_call", { note: "Refund follow-up agreed" })).done).toBe(true);
+      expect(sessions).toHaveLength(1);
+    } finally {
+      await iv.end();
+    }
+  });
+
+  it("disconnects after a spoken warning followed by continued silence", async () => {
+    const iv = await Interview.start("u1", { ...setup, customerComplaint: "My order is missing." }, link());
+    const caller = sessions.at(-1)!;
+    vi.useFakeTimers();
+    try {
+      caller.speak("Where is my order?");
+      await vi.advanceTimersByTimeAsync(45000);
+      expect(caller.closed).toBe(false);
+      caller.speak("I will complain and disconnect if nobody responds.");
+      await vi.advanceTimersByTimeAsync(45000);
+      expect(caller.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      await iv.end();
+    }
+  });
+
+  it("records a manually ended support exchange without assuming resolution", async () => {
+    const iv = await Interview.start("u1", { ...setup, customerComplaint: "My groceries never arrived." }, link());
+    const customer = sessions.at(-1)!;
+    customer.speak("It says delivered. Where is the order?");
+    customer.emit("input", "Let me check your delivery status.");
+    await iv.end();
+    expect(iv.report().questions[0].status).toBe("partly");
+    expect(iv.result().ready).toBe(false);
+  });
+
+  it("keeps a missing-delivery rehearsal on one incident through silence and resolution", async () => {
+    const iv = await Interview.start("u1", { ...setup,
+      customerComplaint: "My app says delivered but my groceries never arrived.",
+      panel: [{ ...setup.panel[0], id: "customer", name: "Customer" }],
+    }, link());
+    const caller = sessions.at(-1)!;
+    vi.useFakeTimers();
+    try {
+      caller.speak("Where is my order?");
+      await vi.advanceTimersByTimeAsync(45000);
+      const cues = caller.sent.filter(m => m.kind === "text").map(m => m.text);
+      expect(cues.some(t => t?.includes("still on the line"))).toBe(true);
+      expect(cues.some(t => t?.includes("to the next one"))).toBe(false);
+      caller.speak("Hello? I will complain and disconnect if you leave me waiting.");
+      iv.onClientMessage({ type: "voice", on: true });
+      await vi.advanceTimersByTimeAsync(45000);
+      expect(caller.closed).toBe(false);
+      iv.onClientMessage({ type: "voice", on: false });
+      vi.useRealTimers();
+      const result = await caller.call("close_support_call", { note: "Delivery follow-up agreed" });
+      expect(result.done).toBe(true);
+      expect(result.next_question).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+      await iv.end();
+    }
+  });
+
+  it("requires a spoken complaint warning and another agent reply before customer hang-up", async () => {
+    const l = link();
+    const { LiveSetup } = await import("./prompts.js");
+    const liveSetup = LiveSetup.parse({ ...setup, language: "ta", assignmentId: "sample-charge-sample-lucknow-multilingual",
+      customerComplaint: "ஒரே ஆர்டருக்கு இரண்டு முறை பணம் எடுத்திருக்கீங்க!", panel: [setup.panel[0]] });
+    const iv = await Interview.start("u1", liveSetup, l);
+    const caller = sessions.at(-1)!;
+    const warn = () => caller.call("customer_complaint_warning", { detail: "Dismissed the payment complaint again" });
+    expect((await warn()).instruction).toContain("supervisor");
+    expect((await warn()).done).toBeUndefined();
+    caller.speak("If you dismiss this again I will complain and disconnect.");
+    expect((await warn()).instruction).toContain("Wait for a new reply");
+    caller.emit("input", "Stop bothering me.");
+    expect((await warn()).done).toBe(true);
+    await vi.waitFor(() => expect(l.events.some(e => e.reason === "customer_hung_up")).toBe(true));
+    expect(iv.result().ready).toBe(false);
+  });
+
   it("opens with the lead and the introduction", async () => {
     const { lead } = await started();
     expect(lead.opts.voice).toBe("Aoede");

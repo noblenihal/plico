@@ -36,9 +36,9 @@ class Kiko extends StatefulWidget {
 
   static const _lines = [
     'Ready when you are.',
-    'Deep breath. Tell them about yourself.',
+    'Deep breath. Take your time.',
     'Practise here, shine there.',
-    'The panel is friendlier than it looks.',
+    'You can try the conversation again.',
   ];
 
   @override

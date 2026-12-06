@@ -2,6 +2,12 @@ import 'models.dart';
 
 /// The default interview panel. The first panelist leads and asks the opening
 /// question. Names, voices, portraits and how each one interviews are all editable.
+const customerCast = <Student>[
+  Student(id: 'customer', name: 'Customer', background: 'Flinkit shopper calling about an order',
+    voice: 'Sadachbia', style: Style.custom, portrait: 'assets/portraits/mature-customer.jpg',
+    customStyle: 'A customer calling support. Respond naturally to the support agent.'),
+];
+
 const defaultCast = <Student>[
   Student(
     id: 'riya',

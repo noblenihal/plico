@@ -1,5 +1,5 @@
 name: classclass
-description: "ClassClass: teach a class of AI students to prove you understand."
+description: "Plico helps you practise conversations out loud with AI, from customer calls to job interviews."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -114,11 +114,11 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
 
-# App icons from the ClassClass logo: dart run flutter_launcher_icons
+# Generate the Plico launcher icons with dart run flutter_launcher_icons.
 flutter_launcher_icons:
   image_path: "assets/brand/icon.png"
   android: "launcher_icon"
-  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_background: "#11182B"
   adaptive_icon_foreground: "assets/brand/icon_fg.png"
   min_sdk_android: 21
   ios: true
@@ -126,5 +126,5 @@ flutter_launcher_icons:
   web:
     generate: true
     image_path: "assets/brand/icon.png"
-    background_color: "#FFFFFF"
-    theme_color: "#0B1326"
+    background_color: "#11182B"
+    theme_color: "#11182B"

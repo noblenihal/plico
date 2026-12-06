@@ -14,8 +14,29 @@ class ClassSetup {
     this.round = Round.general,
     this.assignmentId,
     this.assignmentTitle,
+    this.customerComplaint,
     this.practical,
-  });
+  }) : kind = customerComplaint == null ? PracticeKind.interview : PracticeKind.customerCall;
+
+  const ClassSetup.customerCall({
+    required this.topic,
+    required this.customerComplaint,
+    required this.language,
+    required this.level,
+    this.assignmentId,
+    this.assignmentTitle,
+  }) : kind = PracticeKind.customerCall,
+       students = customerCast,
+       concepts = const [],
+       cohort = Cohort.study,
+       practical = 100,
+       round = Round.general,
+       prep = Prep.empty;
+
+  final PracticeKind kind;
+  bool get isCustomerCall => kind == PracticeKind.customerCall;
+  bool get canReplay => !isCustomerCall || customerComplaint?.trim().isNotEmpty == true;
+  String get title => assignmentTitle ?? topic;
 
   /// How much of the interview is practical (doing) rather than theory (knowing), 0 to 100. Null: the panel picks.
   final int? practical;
@@ -23,6 +44,7 @@ class ClassSetup {
   /// A check a manager scheduled: its questions, material and pass bar apply.
   final String? assignmentId;
   final String? assignmentTitle;
+  final String? customerComplaint;
 
   final String topic;
   final List<Concept> concepts;

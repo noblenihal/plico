@@ -398,7 +398,7 @@ class AppState extends ChangeNotifier {
         setBalance(api.lastBalance);
         await loadInterviews();
         final item = interviews.firstWhere((x) => x['id'] == id, orElse: () => const {});
-        final role = (item['role'] as String?) ?? 'your interview';
+        final role = (item['role'] as String?) ?? 'your session';
         final ok = r.status == 'ready';
         if (_inCall) {
           _heldNotices.add((id, role, ok));

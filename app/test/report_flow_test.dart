@@ -48,7 +48,7 @@ void main() {
         home: LiveEndScreen(interviewId: 'i1', setup: _setup(), duration: const Duration(minutes: 5), questions: 4, panelEnded: true),
       ),
     ));
-    await tester.tap(find.text('Get my report'));
+    await tester.tap(find.text('Get interview feedback'));
     await tester.pump();
     await tester.pump();
 

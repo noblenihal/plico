@@ -20,13 +20,14 @@ import 'live_end_screen.dart';
 Future<void> startLiveInterview(BuildContext context, AppState app, ClassSetup setup, {bool replace = false}) async {
   if (!LiveAudio.supported) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Live interviews run in Chrome or Edge for now. Open plico.live on a laptop.')),
+      const SnackBar(content: Text('To take a practice call, open plico.live/app in Chrome or Edge on a laptop.')),
     );
     return;
   }
   final micReady = LiveAudio.prime();
+  final controller = LiveController(app: app, setup: setup, micReady: micReady);
   final route = MaterialPageRoute<void>(
-    builder: (_) => LiveCallScreen(controller: LiveController(app: app, setup: setup, micReady: micReady)),
+    builder: (_) => LiveCallScreen(controller: controller),
   );
   final nav = Navigator.of(context);
   await (replace ? nav.pushReplacement(route) : nav.push(route));
@@ -60,7 +61,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
     c.app.inCall = true;
     c.addListener(_watch);
     c.workspace.addListener(_watchBoard);
-    if (c.setup.round.board != null) {
+    if (!c.setup.isCustomerCall && c.setup.round.board != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && isWide(context)) setState(() => _board = true);
       });
@@ -86,7 +87,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
 
   /// A panelist put a problem on the board: show it.
   void _watchBoard() {
-    if (!mounted || c.workspace.owner != BoardOwner.panel) return;
+    if (!mounted || c.setup.isCustomerCall || c.workspace.owner != BoardOwner.panel) return;
     if (isWide(context) ? _board : _sheetOpen) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _toggleBoard(context);
@@ -122,7 +123,6 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
     setState(() => _ending = true);
     // The server's "ended" reply must not start a second report flow.
     _offeredReport = true;
-    c.end();
     // Wait for the server's summary of the questions; give up quietly after a few seconds.
     final done = Completer<void>();
     void check() {
@@ -130,6 +130,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
     }
 
     c.addListener(check);
+    c.end();
     await done.future.timeout(const Duration(seconds: 6), onTimeout: () {});
     c.removeListener(check);
     if (mounted) await _finish();
@@ -153,6 +154,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
         duration: duration,
         questions: asked,
         panelEnded: panelEnded,
+        customerHungUp: c.endReason == 'customer_hung_up',
       ),
     ));
   }
@@ -202,14 +204,25 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
     final wide = isWide(context);
     final stage = Column(
       children: [
-        _Header(c: c),
-        Expanded(flex: 6, child: _Grid(c: c, columns: wide ? 3 : 2)),
-        MaxWidth(width: 820, child: _QuestionCard(c: c)),
-        MaxWidth(width: 820, child: _Caption(c: c)),
-        MaxWidth(
-          width: 820,
-          child: _Notices(c: c, echoTip: c.echoTip && !_echoTipClosed, onCloseEcho: () => setState(() => _echoTipClosed = true)),
-        ),
+        Expanded(child: LayoutBuilder(builder: (context, box) {
+          final columns = c.setup.students.length == 1 || box.maxWidth < 700 ? 2 : 3;
+          return SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                _Header(c: c),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: box.maxHeight * 0.58),
+                  child: _Grid(c: c, columns: columns),
+                ),
+                MaxWidth(width: 820, child: _QuestionCard(c: c)),
+                MaxWidth(width: 820, child: _Caption(c: c)),
+                MaxWidth(width: 820, child: _Notices(c: c, echoTip: c.echoTip && !_echoTipClosed,
+                    onCloseEcho: () => setState(() => _echoTipClosed = true))),
+              ]),
+            ),
+          );
+        })),
         MaxWidth(
           width: 420,
           child: _Dock(c: c, onEnd: _end, onBoard: () => _toggleBoard(context), boardOpen: _board),
@@ -221,7 +234,7 @@ class _LiveCallScreenState extends State<LiveCallScreen> {
       children: [
         Expanded(child: stage),
         const VerticalDivider(width: 1, color: C.border),
-        SizedBox(width: 540, child: WorkspacePanel(ws: c.workspace, onClose: () => setState(() => _board = false))),
+        SizedBox(width: (MediaQuery.sizeOf(context).width * 0.44).clamp(0, 540), child: WorkspacePanel(ws: c.workspace, onClose: () => setState(() => _board = false))),
       ],
     );
   }
@@ -248,7 +261,7 @@ class _Header extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        c.setup.topic,
+                        c.setup.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: sans(size: 17, weight: FontWeight.w600),
@@ -261,7 +274,7 @@ class _Header extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   switch (c.status) {
-                    LiveStatus.connecting => 'Connecting the panel…',
+                    LiveStatus.connecting => 'Connecting your call…',
                     LiveStatus.reconnecting => 'Reconnecting…',
                     _ => [
                         'Live · recorded for your report',
@@ -278,6 +291,13 @@ class _Header extends StatelessWidget {
             tooltip: c.captions ? 'Hide captions' : 'Show captions',
             icon: Icon(c.captions ? Icons.closed_caption : Icons.closed_caption_off_outlined),
             onPressed: c.toggleCaptions,
+          ),
+          IconButton(
+            tooltip: c.translateCaptions ? 'Turn off English translation' : 'Translate captions to English',
+            isSelected: c.translateCaptions,
+            color: c.translateCaptions ? C.sky : C.subtle,
+            icon: const Icon(Icons.translate),
+            onPressed: c.toggleEnglishTranslation,
           ),
           IconButton(
             tooltip: 'Transcript',
@@ -357,6 +377,7 @@ class _Grid extends StatelessWidget {
           level: c.muted ? 0 : level,
           textMode: false,
           muted: c.muted,
+          displayName: c.setup.isCustomerCall ? 'You · Support agent' : 'You · Candidate',
           picture: c.app.user?.picture ?? '',
         ),
       ),
@@ -439,13 +460,15 @@ class _QuestionCard extends StatelessWidget {
                           Row(children: [
                             Flexible(
                               child: Text(
-                                q.id == 'q0'
+                                c.setup.isCustomerCall
+                                    ? 'Customer’s concern'
+                                    : q.id == 'q0'
                                     ? 'Introduction · ${c.student(q.panelistId).name}'
                                     : 'Question ${q.index}${q.total == null ? '' : ' of ${q.total}'} · ${c.student(q.panelistId).name}',
                                 style: label(size: 12.5),
                               ),
                             ),
-                            if (q.practical) ...[
+                            if (q.practical && !c.setup.isCustomerCall) ...[
                               const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -459,7 +482,7 @@ class _QuestionCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (q.id != 'q0')
+                    if (q.id != 'q0' && !c.setup.isCustomerCall)
                       TextButton(
                         onPressed: c.skip,
                         child: Text('Skip question', style: sans(size: 13.5, weight: FontWeight.w600, color: C.amber)),
@@ -480,27 +503,28 @@ class _Caption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = c.captionText.trim();
-    final show = c.captions && text.isNotEmpty && c.captionWho.isNotEmpty;
-    return AnimatedOpacity(
-      duration: const Duration(milliseconds: 200),
-      opacity: show ? 1 : 0,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 2),
-        child: SizedBox(
-          height: 44,
-          child: show
-              ? Text.rich(
-                  TextSpan(children: [
-                    TextSpan(text: '${c.student(c.captionWho).name}  ', style: sans(size: 13.5, weight: FontWeight.w600, color: C.subtle)),
-                    TextSpan(text: text, style: sans(size: 13.5, color: C.subtle)),
-                  ]),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                )
-              : null,
+    if (!c.captions) return const SizedBox.shrink();
+    Widget line(String speaker, String words, String english) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 54),
+          child: SingleChildScrollView(reverse: true, child: Text.rich(TextSpan(children: [
+            TextSpan(text: '$speaker  ', style: sans(size: 13.5, weight: FontWeight.w600, color: C.text)),
+            TextSpan(text: words, style: sans(size: 13.5, color: C.subtle)),
+          ]))),
         ),
-      ),
+        if (c.translateCaptions && english.isNotEmpty)
+          Text(english, maxLines: 2, overflow: TextOverflow.ellipsis, style: sans(size: 13.5, color: C.text)),
+      ]);
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 2),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (c.captionText.isNotEmpty && c.captionWho.isNotEmpty)
+          line(c.student(c.captionWho).name, c.captionText, c.englishCaption),
+        if (c.userCaption.isNotEmpty)
+          line('You', c.userCaption, c.userEnglishCaption),
+      ]),
     );
   }
 }
@@ -517,7 +541,7 @@ class _Notices extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String? line = c.muted
-        ? "You're muted. The panel can't hear you."
+        ? "You're muted. Unmute to speak."
         : c.micSilent
             ? "We can't hear you. Check that your microphone is connected."
             : null;
@@ -577,13 +601,13 @@ class _Dock extends StatelessWidget {
               background: c.muted ? C.rose : C.surface3,
               onTap: c.toggleMute,
             ),
-            _DockButton(
+            if (!c.setup.isCustomerCall) _DockButton(
               icon: boardOpen ? Icons.draw : Icons.draw_outlined,
               label: boardOpen ? 'Hide the workspace' : 'Workspace: sketch, code and notes',
               dot: c.workspace.owner == BoardOwner.panel,
               onTap: onBoard,
             ),
-            _DockButton(icon: Icons.call_end, label: 'End interview', background: C.coral, onTap: onEnd),
+            _DockButton(icon: Icons.call_end, label: 'End call', background: C.coral, onTap: onEnd),
           ],
         ),
       ),
@@ -657,7 +681,7 @@ class _MicBlocked extends StatelessWidget {
       child: Center(
         child: MaxWidth(
           width: 460,
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -705,7 +729,7 @@ class _Failed extends StatelessWidget {
       child: Center(
         child: MaxWidth(
           width: 420,
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,

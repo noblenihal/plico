@@ -23,7 +23,38 @@ Widget _host(AppState app, LiveController c) => ChangeNotifierProvider.value(
       child: MaterialApp(home: LiveCallScreen(controller: c)),
     );
 
+class _CaptionApi extends Api {
+  int calls = 0;
+
+  @override
+  Future<String> englishCaption(String text) async {
+    calls++;
+    return 'Both payments went through.';
+  }
+}
+
 void main() {
+  testWidgets('English translation appears beneath the original only when enabled', (tester) async {
+    final api = _CaptionApi();
+    final app = AppState(api);
+    final c = LiveController(app: app, setup: _setup(), micReady: Future.value('ok'));
+    await tester.pumpWidget(_host(app, c));
+    c.captionWho = 'riya';
+    c.captionText = 'दोनों पेमेंट सफल हैं।';
+    c.notifyListeners();
+    await tester.pump();
+    expect(api.calls, 0);
+    await tester.tap(find.byTooltip('Translate captions to English'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.textContaining(c.captionText, findRichText: true), findsOneWidget);
+    expect(find.text('Both payments went through.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Turn off English translation'));
+    await tester.pump();
+    expect(find.text('Both payments went through.'), findsNothing);
+    expect(api.calls, 1);
+  });
+
   testWidgets('voice only: the live call has no text input, record or send controls', (tester) async {
     final app = AppState(Api(base: 'http://localhost:0'));
     final c = LiveController(app: app, setup: _setup(), micReady: Future.value('ok'));

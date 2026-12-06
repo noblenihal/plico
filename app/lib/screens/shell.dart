@@ -12,7 +12,6 @@ import '../widgets/interview_list.dart';
 import '../widgets/sheets.dart';
 import 'reports_tab.dart';
 import 'sign_in_screen.dart';
-import 'students_tab.dart';
 import 'teach_tab.dart';
 
 /// Signed out: the sign-in screen. Signed in: Practise, Panel, Reports —
@@ -85,7 +84,7 @@ class _ShellState extends State<Shell> {
   }
 
   void _teachAgain(String topic) {
-    setState(() => _tab = 0);
+    setState(() => _tab = 1);
     WidgetsBinding.instance.addPostFrameCallback((_) => _teach.currentState?.prefill(topic));
   }
 
@@ -99,7 +98,7 @@ class _ShellState extends State<Shell> {
 
   static const _destinations = [
     (Icons.record_voice_over_outlined, Icons.record_voice_over, 'Practise'),
-    (Icons.groups_outlined, Icons.groups, 'Panel'),
+    (Icons.groups_outlined, Icons.groups, 'Interviews'),
     (Icons.insights_outlined, Icons.insights, 'Reports'),
   ];
 
@@ -140,8 +139,8 @@ class _ShellState extends State<Shell> {
     final body = IndexedStack(
       index: _tab,
       children: [
-        TeachTab(key: _teach, onViewAll: () => _select(2), onChoosePanel: () => setState(() => _tab = 1)),
-        const StudentsTab(),
+        TeachTab(onViewAll: () => _select(2), onTeachAgain: _teachAgain),
+        TeachTab(key: _teach, interviews: true, onViewAll: () => _select(2), onTeachAgain: _teachAgain),
         ReportsTab(key: _reports, onTeachAgain: _teachAgain),
       ],
     );
@@ -152,6 +151,7 @@ class _ShellState extends State<Shell> {
         body: Row(
           children: [
             NavigationRail(
+              scrollable: true,
               backgroundColor: C.canvas,
               selectedIndex: _tab,
               onDestinationSelected: _select,
@@ -165,10 +165,8 @@ class _ShellState extends State<Shell> {
                 padding: const EdgeInsets.symmetric(vertical: 20),
                 child: const BrandMark(size: 40),
               ),
-              trailing: Expanded(
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
+              trailingAtBottom: true,
+              trailing: Padding(
                     padding: const EdgeInsets.only(bottom: 20),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -188,8 +186,6 @@ class _ShellState extends State<Shell> {
                         ),
                       ],
                     ),
-                  ),
-                ),
               ),
               destinations: [
                 for (final d in _destinations)
@@ -260,7 +256,7 @@ class _SavedClassesNote extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'We save your sessions as text to improve Plico. Voice recordings aren\'t kept.',
+                      'Plico records live calls and uses the audio to prepare your feedback report.',
                       style: sans(size: 12.5, color: C.subtle, height: 1.4),
                     ),
                     const SizedBox(height: 2),

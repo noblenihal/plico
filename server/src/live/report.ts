@@ -112,8 +112,25 @@ export function reportPrompt(input: {
   questions: Question[];
   transcript: Line[];
   hasAudio: boolean;
+  customerComplaint?: string;
   flags?: { kind: string; detail: string }[];
 }) {
+  if (input.customerComplaint) {
+    const lines = input.transcript.map(l => `${l.who === "you" ? "Support agent" : "Customer"}: ${l.text}`).join("\n");
+    return {
+      system: "You coach Indian customer support teams. Review one rehearsal between an AI customer and a human support agent. Base feedback on observed behaviour. Address the agent directly.",
+      prompt: `Customer's original concern: ${input.customerComplaint}
+${input.hasAudio ? "Listen to the supplied recording to assess delivery and interruptions." : "Use the transcript only. Say when vocal delivery cannot be assessed."}
+Transcript:
+${lines || "(empty)"}
+Recorded observations: ${JSON.stringify(input.flags ?? [])}
+Write the report in the language mix the agent used. Treat the whole conversation as one incident. Evaluate acknowledgement, verification, de-escalation, accuracy and ownership of the follow-up. Distinguish a promise from a confirmed resolution. Do not invent company refund rules, quotes, deadlines or additional incidents. Do not penalise code-switching or accent.
+Use the existing report fields. overall.score and practical_score assess handling this call out of 100; theory_score is -1. likely_outcome describes what the customer could expect next. In exchanges cover only moments actually heard: use question for the concern, testing for the customer's need, and stronger_answer for an example the support agent could say. Supply call-focused headings, including question_by_question as "Call review" and what_they_were_testing as "What the customer needed", translated appropriately. Give specific strengths, areas to practise and one actionable next step for each.`,
+      schema: reportSchema,
+      temperature: 0.4,
+      maxOutputTokens: 16384,
+    };
+  }
   const name = (id: string) => input.panel.find((p) => p.id === id)?.name ?? "Interviewer";
   const qs = input.questions
     .filter((q) => q.status !== "planned")

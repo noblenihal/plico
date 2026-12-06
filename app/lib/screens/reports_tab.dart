@@ -29,9 +29,10 @@ class ReportsTabState extends State<ReportsTab> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final items = app.interviews;
-    final earlier = app.history;
+    final ids = items.map((item) => item['id']).toSet();
+    final earlier = app.history.where((record) => !ids.contains(record.id)).toList();
     final ready = items.where((x) => x['report'] == 'ready').toList();
-    final scores = [for (final x in ready) (x['score'] as num?)?.toDouble() ?? 0];
+    final scores = ready.map((x) => x['score']).whereType<num>().toList();
     final avg = scores.isEmpty ? null : (scores.reduce((a, b) => a + b) / scores.length).round();
     return SafeArea(
       bottom: false,
@@ -55,27 +56,27 @@ class ReportsTabState extends State<ReportsTab> {
               ),
               child: Row(
                 children: [
-                  _Stat('Interviews', '${items.length}'),
+                  _Stat('Sessions', '${items.length}'),
                   _Stat('Reports', '${ready.length}'),
                   _Stat('Average score', avg == null ? '–' : '$avg'),
                 ],
               ),
             ),
             const SizedBox(height: 20),
-            if (items.isEmpty)
+            if (items.isEmpty && earlier.isEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 40),
                 child: Text(
-                  'No interviews yet. Your interviews and their reports will show up here.',
+                  'Your feedback will appear here after your first practice session.',
                   textAlign: TextAlign.center,
                   style: sans(color: C.subtle),
                 ),
               )
-            else
+            else if (items.isNotEmpty)
               InterviewList(items: items),
             if (earlier.isNotEmpty) ...[
               const SizedBox(height: 28),
-              Text('Earlier practice', style: sans(size: 16, weight: FontWeight.w600)),
+              Text('On this device', style: sans(size: 16, weight: FontWeight.w600)),
               const SizedBox(height: 10),
               SessionList(records: earlier, onTeachAgain: widget.onTeachAgain),
             ],

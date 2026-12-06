@@ -104,6 +104,28 @@ run("accounts", () => {
     expect(zero.charged).toBe(0);
   });
 
+  it("retains a historical customer rehearsal and claims its report once across workers", async () => {
+    const userId = person(1).id;
+    const id = "legacy-support-call";
+    const complaint = "My payment went through twice.";
+    await db.saveInterview({
+      id, userId, role: "Support agent", resumeHandle: null, usd: 0, chargedUsd: 0, ended: true,
+      state: { questions: [{ status: "open", skill: "customer support", text: complaint }], transcript: [{ who: "you", text: "I will check both payments." }] },
+    });
+    expect(await db.listInterviews(userId)).toContainEqual(expect.objectContaining({
+      id, practiceKind: "customer_call", customerComplaint: complaint, questions: 1,
+    }));
+    const claims = await Promise.all([db.claimReport(id, userId), db.claimReport(id, userId)]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    const first = claims.find(Boolean)!;
+    await db.db().query("update interviews set report_started_at = now() - interval '11 minutes' where id = $1", [id]);
+    const replacement = (await db.claimReport(id, userId))!;
+    expect(replacement).toBeTruthy();
+    expect(await db.finishReport(id, userId, first, null)).toBe(false);
+    expect(await db.finishReport(id, userId, replacement, { overall: { score: 78 } })).toBe(true);
+    expect(await db.claimReport(id, userId)).toBeNull();
+  });
+
   it("issues sessions that verify and can't be forged", () => {
     const t = auth.issueSession("dev:user1@test");
     expect(auth.readSession(t)).toBe("dev:user1@test");

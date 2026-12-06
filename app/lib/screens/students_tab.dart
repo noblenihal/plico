@@ -268,7 +268,7 @@ class _StudentEditorState extends State<StudentEditor> {
       if (!mounted) return;
       if (bytes.length > 700 * 1024) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(persist: false,showCloseIcon: true,duration: const Duration(seconds: 5),content: Text('That photo is too large. Try another one.')),
+          const SnackBar(persist: false,showCloseIcon: true,duration: Duration(seconds: 5),content: Text('That photo is too large. Try another one.')),
         );
         return;
       }
@@ -276,7 +276,7 @@ class _StudentEditorState extends State<StudentEditor> {
       setState(() => _s = _s.copyWith(portrait: 'data:$mime;base64,${base64Encode(bytes)}'));
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(persist: false,showCloseIcon: true,duration: const Duration(seconds: 5),content: Text("Couldn't open your photos.")));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(persist: false,showCloseIcon: true,duration: Duration(seconds: 5),content: Text("Couldn't open your photos.")));
     }
   }
 
@@ -292,7 +292,7 @@ class _StudentEditorState extends State<StudentEditor> {
     setState(() => _previewing = false);
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(persist: false,showCloseIcon: true,duration: const Duration(seconds: 5),content: Text("Couldn't play the voice preview.")),
+        const SnackBar(persist: false,showCloseIcon: true,duration: Duration(seconds: 5),content: Text("Couldn't play the voice preview.")),
       );
     }
   }

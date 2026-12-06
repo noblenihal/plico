@@ -95,6 +95,8 @@ async function migrateBase(client: pg.Pool) {
     create index if not exists interviews_user on interviews(user_id, created_at desc);
     alter table interviews add column if not exists report jsonb;
     alter table interviews add column if not exists report_status text;
+    alter table interviews add column if not exists report_job text;
+    alter table interviews add column if not exists report_started_at timestamptz;
     alter table interviews add column if not exists feedback jsonb;
 
     -- Every Live turn's token usage, priced by modality.
@@ -559,8 +561,25 @@ export async function recordLiveUsage(u: {
   );
 }
 
-export async function saveInterviewReport(id: string, userId: string, report: unknown) {
-  await db().query("update interviews set report = $3 where id = $1 and user_id = $2", [id, userId, JSON.stringify(report)]);
+/** Only one Cloud Run instance owns a report. Expired jobs can be reclaimed after a restart. */
+export async function claimReport(id: string, userId: string): Promise<string | null> {
+  const job = randomUUID();
+  const r = await db().query(
+    `update interviews set report_status = 'pending', report_job = $3, report_started_at = now()
+      where id = $1 and user_id = $2 and report is null and
+        (report_status is distinct from 'pending' or report_started_at is null or report_started_at < now() - interval '10 minutes')`,
+    [id, userId, job],
+  );
+  return r.rowCount ? job : null;
+}
+
+export async function finishReport(id: string, userId: string, job: string, report: unknown | null) {
+  const result = await db().query(
+    `update interviews set report = $4, report_status = $5, report_job = null, report_started_at = null
+      where id = $1 and user_id = $2 and report_job = $3`,
+    [id, userId, job, report === null ? null : JSON.stringify(report), report === null ? "failed" : "ready"],
+  );
+  return result.rowCount === 1;
 }
 
 export async function interviewReport(id: string, userId: string) {
@@ -574,6 +593,9 @@ export async function listInterviews(userId: string, limit = 50) {
     `select id, role, created_at, coalesce(ended_at, updated_at) as last_at, report_status,
             (report->'overall'->>'score') as score, (report->'overall'->>'verdict') as verdict,
             state->>'lang' as lang,
+            coalesce(state->>'customerComplaint', case when state #>> '{questions,0,skill}' = 'customer support'
+              then state #>> '{questions,0,text}' end) as customer_complaint,
+            ended_at is not null and coalesce(state->'transcript', '[]'::jsonb) @> '[{"who":"you"}]'::jsonb as has_reply,
             (select count(*) from jsonb_array_elements(coalesce(state->'questions', '[]'::jsonb)) q
               where q->>'status' in ('answered', 'partly', 'skipped', 'to_learn'))::int as questions
        from interviews where user_id = $1
@@ -585,7 +607,9 @@ export async function listInterviews(userId: string, limit = 50) {
     role: (x.role as string) ?? "",
     startedAt: (x.created_at as Date).toISOString(),
     seconds: Math.max(0, Math.round(((x.last_at as Date).getTime() - (x.created_at as Date).getTime()) / 1000)),
-    questions: x.questions as number,
+    questions: x.customer_complaint && x.has_reply ? Math.max(1, Number(x.questions)) : Number(x.questions),
+    customerComplaint: (x.customer_complaint as string | null) ?? null,
+    practiceKind: x.customer_complaint ? "customer_call" : "interview",
     lang: (x.lang as string | null) ?? null,
     report: x.score !== null ? "ready" : ((x.report_status as string | null) ?? "none"),
     score: x.score !== null ? Number(x.score) : null,
@@ -593,14 +617,10 @@ export async function listInterviews(userId: string, limit = 50) {
   }));
 }
 
-export async function setReportStatus(id: string, status: string) {
-  await db().query("update interviews set report_status = $2 where id = $1", [id, status]);
-}
-
 export async function reportState(id: string, userId: string) {
-  const r = await db().query("select report, report_status from interviews where id = $1 and user_id = $2", [id, userId]);
+  const r = await db().query("select report, report_status, (report_started_at is null or report_started_at < now() - interval '10 minutes') as expired from interviews where id = $1 and user_id = $2", [id, userId]);
   const row = r.rows[0];
-  return row ? { report: (row.report as Record<string, unknown> | null) ?? null, status: (row.report_status as string | null) ?? null } : null;
+  return row ? { report: (row.report as Record<string, unknown> | null) ?? null, status: (row.report_status as string | null) ?? null, expired: Boolean(row.expired) } : null;
 }
 
 export async function saveInterviewFeedback(id: string, userId: string, feedback: unknown) {

@@ -13,18 +13,19 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/interview_list.dart';
-import '../widgets/kiko.dart';
 import '../widgets/scheduled.dart';
 import '../widgets/sheets.dart';
 import '../state/session.dart';
 import 'live_call_screen.dart';
+import 'students_tab.dart';
 
 class TeachTab extends StatefulWidget {
-  const TeachTab({super.key, required this.onViewAll, required this.onChoosePanel});
+  const TeachTab({super.key, required this.onViewAll, this.interviews = false, required this.onTeachAgain});
   final VoidCallback onViewAll;
 
-  /// Opens the Panel tab, where ready-made panels and your own interviewers live.
-  final VoidCallback onChoosePanel;
+  /// Show job interview setup instead of assigned and free practice.
+  final bool interviews;
+  final ValueChanged<String> onTeachAgain;
 
   @override
   State<TeachTab> createState() => TeachTabState();
@@ -33,8 +34,6 @@ class TeachTab extends StatefulWidget {
 class TeachTabState extends State<TeachTab> {
   final _topic = TextEditingController();
   final _speech = Speech();
-  bool _loading = false;
-  String? _refusal;
 
   @override
   void initState() {
@@ -56,10 +55,7 @@ class TeachTabState extends State<TeachTab> {
   }
 
   void prefill(String topic) {
-    setState(() {
-      _topic.text = topic;
-      _refusal = null;
-    });
+    setState(() => _topic.text = topic);
   }
 
   Future<void> _dictate(AppState app) async {
@@ -142,20 +138,11 @@ class TeachTabState extends State<TeachTab> {
                   ),
                   const SizedBox(height: 22),
                   const SectionLabel('How tough is the panel?'),
-                  Row(
-                    children: [
-                      for (final c in Cohort.values) ...[
-                        Expanded(
-                          child: _CohortCard(
-                            cohort: c,
-                            selected: app.cohort == c,
-                            onTap: () => app.setCohort(c),
-                          ),
-                        ),
-                        if (c != Cohort.values.last) const SizedBox(width: 12),
-                      ],
-                    ],
-                  ),
+                  for (final c in Cohort.values)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _CohortCard(cohort: c, selected: app.cohort == c, onTap: () => app.setCohort(c)),
+                    ),
                   const SizedBox(height: 24),
                   PillButton(
                     label: 'Done',
@@ -173,8 +160,8 @@ class TeachTabState extends State<TeachTab> {
   void _toast(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  Future<void> _start(AppState app) async {
-    final topic = _topic.text.trim();
+  Future<void> _start(AppState app, {String? scenario, String? customerLine}) async {
+    final topic = scenario == null ? _topic.text.trim() : 'Customer support: $scenario';
     if (topic.isEmpty) {
       _toast('Name the role first.');
       return;
@@ -189,43 +176,34 @@ class TeachTabState extends State<TeachTab> {
     await startLiveInterview(
       context,
       app,
-      ClassSetup(
-        topic: topic,
-        concepts: const [],
-        level: app.level,
-        language: app.language,
-        cohort: app.cohort,
-        students: app.classroom,
-        prep: app.prep,
-        round: app.round,
-        practical: app.practical,
-      ),
+      customerLine != null
+          ? ClassSetup.customerCall(topic: topic, customerComplaint: customerLine, level: app.level, language: app.language)
+          : ClassSetup(
+              topic: topic,
+              concepts: const [],
+              level: app.level,
+              language: app.language,
+              cohort: app.cohort,
+              students: app.classroom,
+              prep: app.prep,
+              round: app.round,
+              practical: app.practical,
+            ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
-    final form = <Widget>[
-      if (!app.serverReachable) _ServerWarning(onRetry: app.retryServer),
-      // What a manager scheduled comes first; free practice below.
-      const ScheduledSection(),
-      const SizedBox(height: 20),
+  List<Widget> _interviewForm(AppState app) => [
       _TopicField(
         controller: _topic,
         listening: _speech.listening,
         onMic: () => _dictate(app),
         onSubmit: () => _start(app),
-        onChanged: (_) => setState(() => _refusal = null),
+        onChanged: (_) => setState(() {}),
       ),
-      if (_refusal != null) _Refusal(text: _refusal!),
       const SizedBox(height: 12),
       const _PrepRow(),
       const SizedBox(height: 14),
-      // Examples only while there's nothing yet; the setup note takes their place.
-      if (_loading)
-        const _SettingUp()
-      else if (_topic.text.trim().isEmpty && app.prep.isEmpty) ...[
+      if (_topic.text.trim().isEmpty && app.prep.isEmpty) ...[
         _Suggestions(onPick: prefill),
         const SizedBox(height: 16),
       ],
@@ -233,37 +211,73 @@ class TeachTabState extends State<TeachTab> {
         children: [
           Expanded(
             child: PillButton(
-              label: _loading ? 'Setting up…' : 'Start interview',
-              icon: Icons.video_call_outlined,
-              loading: _loading,
+              label: 'Start AI interview',
+              icon: Icons.mic_none,
               onPressed: () => _start(app),
             ),
           ),
           const SizedBox(width: 4),
-          PopupMenuButton<String>(
-            tooltip: 'More options',
-            icon: const Icon(Icons.more_vert, color: C.subtle),
-            onSelected: (v) => v == 'advanced'
-                ? _showAdvanced()
-                : _toast("Joining someone else's session is coming soon."),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'advanced',
-                child: Text('Advanced settings'),
-              ),
-              PopupMenuItem(
-                value: 'join',
-                child: Text('Join a session by code'),
-              ),
-            ],
+          IconButton(
+            tooltip: 'Advanced settings',
+            icon: const Icon(Icons.tune),
+            onPressed: _showAdvanced,
           ),
         ],
       ),
+      const SizedBox(height: 20),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    if (widget.interviews) {
+      return SafeArea(child: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [MaxWidth(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Job interview practice', style: sans(size: 26, weight: FontWeight.w700)),
+            Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+              icon: const Icon(Icons.groups_outlined),
+              label: const Text('Choose interviewers'),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => Scaffold(appBar: AppBar(title: const Text('Interviewers')), body: const StudentsTab()),
+              )),
+            )),
+            ..._interviewForm(app),
+          ],
+        ))],
+      ));
+    }
+    final form = <Widget>[
+      if (!app.serverReachable) _ServerWarning(onRetry: app.retryServer),
+      // What a manager scheduled comes first; free practice below.
+      const ScheduledSection(),
+      const SizedBox(height: 20),
+      Text('Customer support practice', style: sans(size: 18, weight: FontWeight.w700)),
+      const SizedBox(height: 4),
+      Text('You are the support agent. Choose a call to take from an AI customer.', style: sans(color: C.subtle)),
+      const SizedBox(height: 12),
+      const SectionLabel('Call language'),
+      Segmented<Lang>(values: Lang.values, selected: app.language, label: (l) => l.label, onChanged: app.setLanguage),
+      const SizedBox(height: 8),
+      for (final (title, complaint) in const [
+        ('Missing delivery', 'My order shows delivered, but I never received it. Can you help?'),
+        ('Account access', 'I reset my password and still cannot sign in. What should I do?'),
+      ])
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.headset_mic_outlined),
+          title: Text(title),
+          subtitle: Text(complaint),
+          trailing: const Icon(Icons.play_arrow_rounded),
+          onTap: () => _start(app, scenario: title, customerLine: complaint),
+        ),
     ];
     final live = app.interviews;
     final recent = <Widget>[
       SectionLabel(
-        'Recent interviews',
+        'Recent practice sessions',
         trailing: live.isEmpty && app.history.isEmpty
             ? null
             : GestureDetector(
@@ -278,93 +292,37 @@ class TeachTabState extends State<TeachTab> {
       else
         SessionList(
           records: app.history.take(isWide(context) ? 5 : 3).toList(),
-          onTeachAgain: prefill,
+          onTeachAgain: widget.onTeachAgain,
         ),
     ];
 
-    if (isWide(context)) {
-      return SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(40, 28, 40, 40),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1180),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  (app.user?.firstName ?? '').isEmpty
-                      ? 'What is the interview for?'
-                      : 'What is the interview for, ${app.user!.firstName}?',
-                  style: sans(size: 30, weight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Name the role. The panel asks first and follows up.',
-                  style: sans(size: 16, color: C.subtle),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 6,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: form,
-                      ),
-                    ),
-                    const SizedBox(width: 40),
-                    Expanded(
-                      flex: 5,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const SizedBox(height: 20),
-                          Row(
-                            children: [
-                              Text('Your panel', style: sans(size: 15, weight: FontWeight.w600)),
-                              const Spacer(),
-                              OutlinedButton.icon(
-                                onPressed: widget.onChoosePanel,
-                                icon: const Icon(Icons.groups_outlined, size: 18),
-                                label: const Text('Choose your panel'),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: C.text,
-                                  side: const BorderSide(color: C.borderStrong),
-                                  shape: const StadiumBorder(),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          _PanelStrip(students: app.classroom),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
+    final wide = isWide(context);
     return SafeArea(
       bottom: false,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        padding: EdgeInsets.fromLTRB(wide ? 32 : 16, wide ? 28 : 8, wide ? 32 : 16, 32),
         children: [
           MaxWidth(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Header(app: app),
+            width: wide ? 1180 : 600,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (!wide) _Header(app: app),
+              const SizedBox(height: 12),
+              Text('Voice practice', style: sans(size: wide ? 30 : 24, weight: FontWeight.w700)),
+              if (wide)
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(flex: 6, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: form)),
+                  const SizedBox(width: 32),
+                  Expanded(flex: 5, child: Padding(
+                    padding: const EdgeInsets.only(top: 20),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: recent),
+                  )),
+                ])
+              else ...[
                 ...form,
                 const SizedBox(height: 28),
                 ...recent,
               ],
-            ),
+            ]),
           ),
         ],
       ),
@@ -472,7 +430,7 @@ class _TopicField extends StatelessWidget {
               textInputAction: TextInputAction.go,
               style: sans(size: 17),
               decoration: const InputDecoration(
-                hintText: 'A role, like Product manager at Zomato',
+                hintText: 'Role, e.g. product manager',
               ),
             ),
           ),
@@ -494,44 +452,6 @@ class _TopicField extends StatelessWidget {
                   color: listening ? C.onAmber : C.amber,
                 ),
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Refusal extends StatelessWidget {
-  const _Refusal({required this.text});
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: C.surface1,
-        borderRadius: BorderRadius.circular(R.md),
-        border: Border.all(color: C.coral.withValues(alpha: 0.5)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.block, size: 18, color: C.coral),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "Can't set this up",
-                  style: sans(size: 14, weight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
-                Text(text, style: sans(size: 14, color: C.subtle)),
-              ],
             ),
           ),
         ],
@@ -629,7 +549,7 @@ class _EmptyHistory extends StatelessWidget {
         border: Border.all(color: C.border),
       ),
       child: Text(
-        'Your interviews will show up here. Name a role and start your first one.',
+        'After a practice session, you can review your feedback here.',
         style: sans(size: 14, color: C.subtle),
       ),
     );
@@ -682,13 +602,21 @@ class SessionList extends StatelessWidget {
                 style: sans(size: 16, weight: FontWeight.w600),
               ),
               subtitle: Text(
-                '${timeAgo(r.at)}, ${r.cleared} of ${r.total} answers landed, ${fmtCredits(r.credits)} credits',
+                '${timeAgo(r.at)} · ${r.customerComplaint == null ? '${r.cleared} of ${r.total} answers landed' : 'Customer call'} · ${fmtCredits(r.credits)} credits',
                 style: sans(size: 13, color: C.subtle),
               ),
               trailing: IconButton(
-                tooltip: 'Interview again',
+                tooltip: r.customerComplaint == null ? 'Use role in an interview' : 'Practise this call again',
                 icon: const Icon(Icons.replay, color: C.subtle),
-                onPressed: () => onTeachAgain(r.topic),
+                onPressed: () {
+                  if (r.customerComplaint == null) {
+                    onTeachAgain(r.topic);
+                  } else {
+                    startLiveInterview(context, context.read<AppState>(), ClassSetup.customerCall(
+                      topic: r.topic, customerComplaint: r.customerComplaint, level: r.level, language: r.language,
+                    ));
+                  }
+                },
               ),
             ),
           ],
@@ -738,28 +666,6 @@ class _Suggestions extends StatelessWidget {
 }
 
 
-/// Shown while the panel reads the role (and the CV and job, if given).
-class _SettingUp extends StatelessWidget {
-  const _SettingUp();
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Row(
-      children: [
-        const KikoThinking(height: 44),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            'The panel is reading the role and getting ready.',
-            style: sans(size: 14, color: C.subtle),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 /// The CV, job description and notes the panel prepares from. All optional.
 class _PrepRow extends StatefulWidget {
   const _PrepRow();
@@ -777,8 +683,9 @@ class _PrepRowState extends State<_PrepRow> {
   static String _mimeOf(String name) {
     final n = name.toLowerCase();
     if (n.endsWith('.pdf')) return 'application/pdf';
-    if (n.endsWith('.docx'))
+    if (n.endsWith('.docx')) {
       return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    }
     return 'text/plain';
   }
 
@@ -1151,47 +1058,6 @@ class _PrepRowState extends State<_PrepRow> {
           ],
         ),
       ],
-    );
-  }
-}
-
-
-/// Who's on the panel, compactly: faces, names and roles.
-class _PanelStrip extends StatelessWidget {
-  const _PanelStrip({required this.students});
-  final List<Student> students;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: C.surface1,
-        borderRadius: BorderRadius.circular(R.lg),
-        border: Border.all(color: C.border),
-      ),
-      child: Column(
-        children: [
-          for (final (i, s) in students.indexed) ...[
-            if (i > 0) const SizedBox(height: 10),
-            Row(
-              children: [
-                Portrait(student: s, size: 40),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(i == 0 ? '${s.name}, leads' : s.name, style: sans(size: 14.5, weight: FontWeight.w600)),
-                      Text(s.roleLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: sans(size: 12.5, color: C.subtle)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
     );
   }
 }

@@ -122,7 +122,7 @@ class _AccountSheetState extends State<_AccountSheet> {
     final cc = app.creditConfig;
     if (u == null) return const SizedBox(height: 120);
     final invite = app.inviteLink;
-    final link = 'Practise interviews out loud with an AI panel on Plico. Use my code ${u.referralCode} '
+    final link = 'Practise conversations out loud with AI on Plico. Use my code ${u.referralCode} '
         'for ${fmtCredits(cc.referralNewUser)} free credits${invite.isEmpty ? '.' : ': $invite'}';
 
     return SafeArea(
@@ -169,8 +169,8 @@ class _AccountSheetState extends State<_AccountSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Credits pay for your interviews and reports. '
-              'A 10-minute interview uses about ${fmtCredits(cc.estimateVoice)}.',
+              'Credits pay for voice practice and reports. '
+              'A 10-minute call uses about ${fmtCredits(cc.estimateVoice)}.',
               style: sans(size: 13.5, color: C.subtle, height: 1.45),
             ),
             const SizedBox(height: 22),

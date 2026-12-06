@@ -30,12 +30,14 @@ import { CallRecorder, saveRecording } from "./recording.js";
 import { EventLog, lastEventSeq } from "./eventlog.js";
 import {
   LIVE_TOOLS,
+  CUSTOMER_TOOLS,
   START_LANG,
   cleanSpoken,
   cue,
   detectLanguage,
   type SpokenLang,
   introQuestion,
+  isMultilingualRehearsal,
   offListLanguage,
   openingCue,
   panelistInstruction,
@@ -78,12 +80,15 @@ export interface ClientLink {
 
 export interface Snapshot {
   role?: string;
+  customerComplaint?: string;
   /** Behaviour the interviewers flagged, for the manager and the report. */
   flags?: { kind: string; detail: string; at: string; by: string; question?: string }[];
   /** Who was on the panel, for the report (no CV or job description). */
   panel?: { id: string; name: string; background: string }[];
   /** Stored recording parts, one per connection. */
   recordings?: string[];
+  warningStage?: "issued" | "spoken" | "replied";
+  customerHungUp?: boolean;
   lang?: SpokenLang;
   noise?: "normal" | "lower" | "off";
   questions: Question[];
@@ -137,6 +142,9 @@ export class Interview {
   private pendingHandover: { to: string; index: number } | null = null;
   private handoverWait: NodeJS.Timeout | null = null;
   private wrapping = false;
+  private warningStage?: Snapshot["warningStage"];
+  private silenceWarning: "issued" | "spoken" | undefined;
+  private customerHungUp = false;
   /** The manager's check this interview is for, if any. */
   private assignment: Assignment | null = null;
   /** The centre trainee behind this account, if any: their mock reaches the placement desk. */
@@ -178,6 +186,7 @@ export class Interview {
     this.setup = {
       ...this.setup,
       role: a.role,
+      customerComplaint: a.customerComplaint,
       language,
       mustAsk: a.questions,
       purpose: [a.title, a.purpose].filter(Boolean).join(": "),
@@ -231,14 +240,14 @@ export class Interview {
     }
     await iv.applyAssignment();
     const lead = setup.panel[0];
-    iv.questions = [{ ...introQuestion(lead), id: "q0", status: "open", hintUsed: false, followUps: 0, note: "", askTurn: 1 }];
+    iv.questions = [{ ...introQuestion(lead, iv.setup.customerComplaint), id: "q0", status: "open", hintUsed: false, followUps: 0, note: "", askTurn: 1 }];
     iv.log.add("start", iv.setupSummary());
     await iv.save();
     await iv.open(lead.id, null);
     iv.emit({ type: "ready", interviewId: iv.id, floor: lead.id });
     iv.emitQuestion();
     iv.floor()?.sendText(
-      cue(openingCue(iv.lang)),
+      cue(iv.setup.customerComplaint ? `Begin the customer role-play in ${iv.lang}. Voice the opening complaint now.` : openingCue(iv.lang)),
       true,
     );
     iv.plan = iv.makePlan();
@@ -265,6 +274,8 @@ export class Interview {
       noise: s.noise ?? "normal",
       recordings: s.recordings ?? [],
       flags: s.flags ?? [],
+      warningStage: s.warningStage,
+      customerHungUp: s.customerHungUp ?? false,
       handle: row.resumeHandle,
       usd: row.usd,
       chargedUsd: row.chargedUsd,
@@ -278,7 +289,7 @@ export class Interview {
     } catch {
       // The handle expired: start the same interviewer fresh, with the state card and recent lines.
       await iv.open(iv.floorId, null);
-      iv.floor()?.sendText(cue(`You are continuing an interview in progress. ${iv.recent()}`), false);
+      iv.floor()?.sendText(cue(`${iv.stateCard()} Continue the conversation. ${iv.recent()}`), false);
     }
     iv.emit({ type: "ready", interviewId: iv.id, floor: iv.floorId, resumed: true });
     if (iv.noise !== "normal") iv.emit({ type: "ambience", level: iv.noise });
@@ -322,11 +333,17 @@ export class Interview {
     this.ended = true;
     this.clearTimer();
     this.flushCandidate();
+    const concern = this.questions[this.current];
+    if (this.setup.customerComplaint && concern?.status === "open" && concern.voiced &&
+        this.transcript.some(line => line.who === "you" && line.text.trim())) {
+      concern.status = "partly";
+      concern.note = "The call ended after the agent replied. Resolution was not confirmed.";
+    }
     this.closeAll();
     await this.settle().catch(() => {});
     await this.storeRecording();
     await this.save(true);
-    if (this.trainee && this.questions.some((q) => q.id !== "q0" && q.status !== "planned")) {
+    if (this.trainee && (this.customerHungUp || (this.setup.customerComplaint && this.questions.some(q => q.status === "answered" || q.status === "partly")) || this.questions.some((q) => q.id !== "q0" && q.status !== "planned"))) {
       const r = this.result();
       await saveMockResult({
         traineeId: this.trainee.traineeId,
@@ -375,7 +392,10 @@ export class Interview {
       case "voice":
         this.candidateVoice = Boolean(m.on);
         if (this.candidateVoice && !this.speaking) this.awaitingAnswer = false;
-        if (this.candidateVoice) this.clearTimer();
+        if (this.candidateVoice) {
+          this.clearTimer();
+          this.silenceWarning = undefined;
+        }
         else {
           this.voiceOffAt = Date.now();
           this.armTimer();
@@ -418,6 +438,7 @@ export class Interview {
         break;
       }
       case "skip":
+        if (this.setup.customerComplaint) break;
         this.clearTimer();
         this.floor()?.sendText(cue("The candidate pressed Skip question. Call finish_question with outcome skipped_by_candidate now."), true);
         break;
@@ -443,9 +464,9 @@ export class Interview {
     if (existing) return existing.ready;
     const p = this.panelist(id);
     const session = new LiveSession({
-      voice: p.voice,
+      voice: this.setup.customerComplaint ? "Sadachbia" : p.voice,
       systemInstruction: panelistInstruction(this.setup, p, id === this.setup.panel[0].id),
-      tools: LIVE_TOOLS,
+      tools: this.setup.customerComplaint ? CUSTOMER_TOOLS : LIVE_TOOLS,
       handle,
       label: `${this.id.slice(0, 8)}:${p.name}`,
       languageCode: speechLanguage(this.setup),
@@ -505,8 +526,9 @@ export class Interview {
     });
     s.on("input", (t: string) => {
       if (!onFloor()) return;
+      if (this.warningStage === "spoken" && t.trim()) this.warningStage = "replied";
       this.inText += t;
-      this.emit({ type: "caption", who: "you", text: t });
+      this.emit({ type: "caption", who: "you", text: this.inText, full: true });
     });
     s.on("interrupted", () => {
       if (!onFloor()) return;
@@ -576,6 +598,11 @@ export class Interview {
     this.outText = "";
     const wasSpeaking = this.speaking;
     this.speaking = false;
+    if (this.silenceWarning === "issued" && text && wasSpeaking && !interrupted) this.silenceWarning = "spoken";
+    if (this.warningStage === "issued" && text && wasSpeaking && !interrupted) {
+      this.warningStage = "spoken";
+      this.saveSoon();
+    }
     if (text && !interrupted) this.awaitingAnswer = /\?\s*$/.test(text);
     if (text) {
       this.log.add("panel_said", { turn: this.turn, text, interrupted, raw: this.lastRaw }, this.floorId);
@@ -640,12 +667,35 @@ export class Interview {
   private async tool(id: string, c: FunctionCall): Promise<ToolResponse> {
     const q = this.questions[this.current];
     const heard = c.args.candidate_language;
-    if (typeof heard === "string" && LANGS.includes(heard as SpokenLang) && heard !== this.lang) {
+    if (!isMultilingualRehearsal(this.setup) && typeof heard === "string" && LANGS.includes(heard as SpokenLang) && heard !== this.lang) {
       this.lang = heard as SpokenLang;
       this.emit({ type: "trace", event: "language", lang: heard, via: "model" });
       this.saveSoon();
     }
     switch (c.name) {
+      case "close_support_call": {
+        if (!this.setup.customerComplaint || !q || this.awaitingAnswer) return { instruction: "Wait for the agent to respond." };
+        q.status = "answered";
+        q.note = String(c.args.note ?? "").slice(0, 200);
+        this.clearTimer();
+        await this.settle().catch(() => {});
+        this.wrapping = true;
+        return { done: true, instruction: "Confirm the agreed outcome briefly as the customer and end the call." };
+      }
+      case "customer_complaint_warning": {
+        if (!this.setup.customerComplaint) return { instruction: "Continue the interview." };
+        if (this.warningStage === "replied") {
+          this.customerHungUp = true;
+          if (q) { q.status = "to_learn"; q.note = String(c.args.detail ?? "Continued dismissal after the customer's warning").slice(0, 200); }
+          this.log.add("customer_hangup", { question: q?.id, detail: q?.note });
+          void this.end("customer_hung_up");
+          return { done: true, instruction: "The customer has disconnected. Say nothing." };
+        }
+        if (this.warningStage === "spoken") return { instruction: "Wait for a new reply from the support agent." };
+        this.warningStage = "issued";
+        this.saveSoon();
+        return { instruction: `In ${this.lang}, tell the agent firmly that if this continues you will complain to their supervisor and disconnect. Stay on the line and listen. If they take responsibility, let them recover.` };
+      }
       case "next_question":
         if (q?.status === "open") {
           return {
@@ -693,6 +743,7 @@ export class Interview {
           await this.settle().catch(() => {});
           await this.save();
         }
+        this.warningStage = undefined;
         return this.advance(id);
       }
 
@@ -803,6 +854,10 @@ export class Interview {
       await Promise.race([this.plan, new Promise((r) => setTimeout(r, 10_000))]);
     }
     const index = this.questions.findIndex((q, i) => i > this.current && q.status === "planned");
+    if ((index < 0 || this.outOfCredits) && this.setup.customerComplaint) {
+      this.wrapping = true;
+      return { done: true, instruction: `Acknowledge the agent's response briefly in ${this.lang} and end the call as the customer.` };
+    }
     if ((index < 0 || this.outOfCredits) && this.trainee && !this.offered && !this.outOfCredits) {
       const r = this.result();
       const step = await suggestNextStep(this.trainee.centreId, this.setup.role, r.ready, r.weakSkills).catch(() => null);
@@ -913,6 +968,24 @@ export class Interview {
       this.wrapping
     )
       return;
+    if (this.setup.customerComplaint) {
+      if (this.silenceWarning === "issued") return;
+      const warned = this.silenceWarning === "spoken";
+      this.timer = setTimeout(() => {
+        if (this.ended || this.candidateVoice || this.speaking || q.status !== "open") return;
+        if (warned) {
+          this.customerHungUp = true;
+          q.status = "to_learn";
+          q.note = "The agent did not respond after the customer warned they would disconnect.";
+          this.log.add("customer_hangup", { question: q.id, detail: q.note });
+          void this.end("customer_hung_up");
+          return;
+        }
+        this.silenceWarning = "issued";
+        this.floor()?.sendText(cue("The agent has left you waiting. In the language you were just using, ask sharply if they are still on the line. Warn them you will complain to the supervisor and hang up if they keep you waiting. Pause for their reply."), true);
+      }, warned ? config.live.moveOnAfterMs : config.live.nudgeAfterMs);
+      return;
+    }
     if (!q.hintUsed) {
       this.timer = setTimeout(() => {
         if (q.status !== "open" || q.hintUsed || this.candidateVoice || this.speaking) return;
@@ -951,6 +1024,11 @@ export class Interview {
   /* --------------------------------------------------------------- helpers -- */
 
   private async makePlan() {
+    if (this.setup.customerComplaint) {
+      this.planReady = true;
+      this.saveSoon();
+      return;
+    }
     const t = { route: "live_plan", session: this.id, meter: { usd: 0 } };
     let planned: PlannedQuestion[] = [];
     for (let attempt = 0; attempt < 2 && planned.length === 0; attempt++) {
@@ -988,6 +1066,7 @@ export class Interview {
 
   /** What the model needs to stay on track after compression or a resume. */
   private stateCard(): string {
+    if (this.setup.customerComplaint) return `Stay on the same complaint: ${this.setup.customerComplaint}. Keep speaking as the same customer.`;
     return `${this.questionCard()} The candidate is speaking ${this.lang}: speak ${this.lang}.`;
   }
 
@@ -1026,7 +1105,7 @@ export class Interview {
     this.push({ who: "you", text: t });
     // Follow the candidate's language, but only on a full answer, never on a word or two.
     const lang = detectLanguage(t);
-    if (lang && lang !== this.lang && /[\u0B80-\u0BFF\u0D00-\u0D7F]/.test(t)) {
+    if (!isMultilingualRehearsal(this.setup) && lang && lang !== this.lang && /[\u0B80-\u0BFF\u0D00-\u0D7F]/.test(t)) {
       this.lang = lang;
       this.emit({ type: "trace", event: "language", lang });
       this.saveSoon();
@@ -1089,7 +1168,10 @@ export class Interview {
   private snapshot(): Snapshot {
     return {
       flags: this.flags,
+      warningStage: this.warningStage,
+      customerHungUp: this.customerHungUp,
       role: this.setup.role,
+      customerComplaint: this.setup.customerComplaint,
       panel: this.setup.panel.map((p) => ({ id: p.id, name: p.name, background: p.background })),
       recordings: this.recordings,
       lang: this.lang,
@@ -1132,17 +1214,19 @@ export class Interview {
 
   /** A score out of 100 and readiness, from how each main question ended. */
   result() {
-    const main = this.questions.filter((q) => q.id !== "q0" && q.status !== "planned");
+    const support = Boolean(this.setup.customerComplaint);
+    const main = this.questions.filter((q) => (support || q.id !== "q0") && q.status !== "planned");
     const points: Record<string, number> = { answered: 100, partly: 60 };
     const score = main.length ? Math.round(main.reduce((n, q) => n + (points[q.status] ?? 0), 0) / main.length) : 0;
     const weakSkills = main
       .filter((q) => q.status !== "answered")
-      .map((q) => q.skill || q.text)
+      // A support call has one concern: what went wrong on it is more useful to the lead than "customer support".
+      .map((q) => (support && q.note) || q.skill || q.text)
       .filter((s, i, all) => s && all.indexOf(s) === i)
       .slice(0, 3);
     const unanswered = main.filter((q) => q.status === "skipped" || q.status === "to_learn").length;
     const bar = this.assignment?.passScore ?? 75;
-    return { score, ready: score >= bar && main.length >= 4 && unanswered === 0, weakSkills };
+    return { score, ready: !this.customerHungUp && score >= bar && main.length >= (support ? this.questions.length : 4) && unanswered === 0, weakSkills };
   }
 
   /** What the report needs: every question, how it ended, and the conversation. */

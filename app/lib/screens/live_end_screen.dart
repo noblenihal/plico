@@ -19,6 +19,7 @@ class LiveEndScreen extends StatefulWidget {
     required this.duration,
     required this.questions,
     required this.panelEnded,
+    this.customerHungUp = false,
   });
 
   final String? interviewId;
@@ -28,6 +29,7 @@ class LiveEndScreen extends StatefulWidget {
 
   /// The panel finished the interview, rather than the candidate leaving.
   final bool panelEnded;
+  final bool customerHungUp;
 
   @override
   State<LiveEndScreen> createState() => _LiveEndScreenState();
@@ -65,6 +67,7 @@ class _LiveEndScreenState extends State<LiveEndScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final customer = widget.setup.isCustomerCall;
     final m = widget.duration.inMinutes;
     final s = widget.duration.inSeconds % 60;
     final length = m > 0 ? '$m min ${s.toString().padLeft(2, '0')} s' : '$s s';
@@ -88,28 +91,31 @@ class _LiveEndScreenState extends State<LiveEndScreen> {
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    widget.panelEnded ? 'The interview has ended' : 'You left the interview',
+                    customer
+                        ? (widget.customerHungUp ? 'The customer hung up' : 'Your customer call has ended')
+                        : (widget.panelEnded ? 'Your interview is complete' : 'Your interview has ended'),
                     textAlign: TextAlign.center,
                     style: sans(size: 26, weight: FontWeight.w700),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '${widget.setup.topic}  ·  $length  ·  ${widget.questions} question${widget.questions == 1 ? '' : 's'}',
+                    [widget.setup.title, length, if (!customer) '${widget.questions} question${widget.questions == 1 ? '' : 's'}'].join('  ·  '),
                     textAlign: TextAlign.center,
                     style: sans(size: 14.5, color: C.subtle),
                   ),
                   const SizedBox(height: 28),
                   if (canReport && (_report == null || _report == 'starting')) ...[
                     PillButton(
-                      label: _report == 'starting' ? 'Starting…' : 'Get my report',
+                      label: _report == 'starting' ? 'Starting…' : customer ? 'Get call feedback' : 'Get interview feedback',
                       icon: Icons.insights,
                       color: C.amberLight,
                       onPressed: _report == 'starting' ? null : _getReport,
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Judged from the recording: how each answer landed and how you came across. '
-                      "2 to 5 credits.",
+                      customer
+                          ? 'Review how you handled the complaint and what you could say next time. 2 to 5 credits.'
+                          : 'Review your answers and how you came across to the panel. 2 to 5 credits.',
                       textAlign: TextAlign.center,
                       style: sans(size: 13, color: C.subtle, height: 1.4),
                     ),
@@ -129,14 +135,14 @@ class _LiveEndScreenState extends State<LiveEndScreen> {
                     PillButton(label: 'Try again', icon: Icons.insights, color: C.amberLight, onPressed: _getReport),
                     const SizedBox(height: 18),
                   ],
-                  PillButton(
+                  if (widget.setup.assignmentId == null) PillButton(
                     label: 'Practise again',
                     icon: Icons.replay,
                     filled: false,
                     onPressed: () => startLiveInterview(context, context.read<AppState>(), widget.setup, replace: true),
                   ),
                   const SizedBox(height: 10),
-                  TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Back to home')),
+                  TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(widget.setup.assignmentId == null ? 'Back' : 'Back to assigned practice')),
                   const SizedBox(height: 26),
                   Text('How real did it feel?', style: sans(size: 14, color: C.subtle)),
                   const SizedBox(height: 10),
@@ -144,7 +150,7 @@ class _LiveEndScreenState extends State<LiveEndScreen> {
                     spacing: 8,
                     alignment: WrapAlignment.center,
                     children: [
-                      for (final (key, text) in const [('real', 'Like a real interview'), ('okay', 'Partly'), ('fake', 'Felt like AI')])
+                      for (final (key, text) in const [('real', 'Like a real conversation'), ('okay', 'Partly'), ('fake', 'Felt like AI')])
                         ChoiceChip(
                           label: Text(text),
                           selected: _felt == key,

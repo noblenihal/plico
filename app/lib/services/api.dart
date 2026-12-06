@@ -190,6 +190,11 @@ class Api {
   Future<SignInResult> signInPassword(String email, String password) async =>
       _signedIn(await _post('/api/auth/password', {'email': email, 'password': password}));
 
+  Future<String> englishCaption(String text) async {
+    final result = await _post('/api/captions/english', {'text': text});
+    return result['english'] as String? ?? '';
+  }
+
   Future<SignInResult> signInGuest() async => _signedIn(await _post('/api/auth/guest', {}));
 
   /// Starts writing the report for a live interview, judged from its recording, in the background.

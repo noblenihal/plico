@@ -233,15 +233,19 @@ export async function deskSummary(centreId: string) {
   const counts = new Map<string, string[]>();
   for (const p of notYet) for (const s of p.weak_skills ?? []) counts.set(s, [...(counts.get(s) ?? []), p.name]);
   const shared = [...counts].filter(([, names]) => names.length >= 2).sort((a, b) => b[1].length - a[1].length);
+  const person = (p: pg.QueryResultRow) => ({
+    traineeId: p.id, name: p.name, sample: p.sample, lastRole: p.role, lastMock: p.last_mock,
+    mocks: p.mocks, score: p.score,
+  });
 
   return {
     centre,
-    sampleData: people.some((p) => p.sample),
+    sampleData: centre.sample || people.some((p) => p.sample),
     drives,
     groupSessions: sessions,
-    ready: ready.map((p) => ({ traineeId: p.id, name: p.name, score: p.score, lastRole: p.role, mocks: p.mocks, sample: p.sample })),
-    notYet: notYet.map((p) => ({ traineeId: p.id, name: p.name, score: p.score, needsWork: p.weak_skills, mocks: p.mocks, sample: p.sample })),
-    noMockYet: people.filter((p) => p.score === null).map((p) => ({ traineeId: p.id, name: p.name })),
+    ready: ready.map(person),
+    notYet: notYet.map((p) => ({ ...person(p), needsWork: p.weak_skills })),
+    noMockYet: people.filter((p) => p.score === null).map(person),
     groupSessionSuggestions: shared.map(([skill, names]) => ({ skill, trainees: names })),
     pendingApprovals: pending,
     behaviourFlags: people
@@ -265,10 +269,11 @@ export async function pendingBookings(centreId: string) {
   return r.rows.map((b) => ({ ...b, when: b.starts_at ? when(b.starts_at) : "" }));
 }
 
-export async function decideBooking(bookingId: string, approve: boolean) {
+export async function decideBooking(centreId: string, bookingId: string, approve: boolean) {
   const r = await db().query(
-    `update bookings set status = $2, decided_at = now() where id = $1 and status = 'awaiting_officer' returning id, status`,
-    [bookingId, approve ? "booked" : "declined"],
+    `update bookings b set status = $2, decided_at = now() from trainees t
+      where b.id = $1 and b.status = 'awaiting_officer' and t.id = b.trainee_id and t.centre_id = $3 returning b.id, b.status`,
+    [bookingId, approve ? "booked" : "declined", centreId],
   );
   return r.rows[0] ?? null;
 }
@@ -379,29 +384,26 @@ export async function costs(centreId: string) {
 
 export async function findTrainees(centreId: string, names: string[]) {
   const r = await db().query("select id, name from trainees where centre_id = $1", [centreId]);
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+  const norm = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
   return names.map((n) => {
-    const hit = r.rows.find((t) => norm(t.name).startsWith(norm(n)) || norm(n).startsWith(norm(t.name).slice(0, 4)));
+    const needle = norm(n);
+    const exact = r.rows.filter(t => norm(t.name) === needle);
+    const matches = exact.length ? exact : r.rows.filter(t => norm(t.name).startsWith(needle));
+    const hit = needle && matches.length === 1 ? matches[0] : null;
     return { asked: n, traineeId: hit?.id ?? null, name: hit?.name ?? null };
   });
 }
 
 /** Links a Plico account to a trainee (creating the trainee), so their live mocks reach the desk. */
-export async function linkTrainee(centreId: string, userId: string, name: string, cohort = "plico") {
-  const existing = await db().query("select id from trainees where user_id = $1", [userId]);
-  if (existing.rows[0]) {
-    await db().query("update trainees set centre_id = $2, name = $3 where id = $1", [existing.rows[0].id, centreId, name]);
-    return existing.rows[0].id as string;
-  }
-  const tid = id();
-  await db().query(`insert into trainees (id, centre_id, user_id, name, cohort) values ($1, $2, $3, $4, $5)`, [
-    tid,
-    centreId,
-    userId,
-    name,
-    cohort,
-  ]);
-  return tid;
+export async function linkTrainee(centreId: string, userId: string, name: string, cohort = "plico", allowTransfer = true) {
+  const r = await db().query(
+    `insert into trainees (id, centre_id, user_id, name, cohort) values ($1, $2, $3, $4, $5)
+     on conflict (user_id) where user_id is not null do update set centre_id = excluded.centre_id, name = excluded.name
+       where trainees.centre_id = excluded.centre_id or $6
+     returning id`,
+    [id(), centreId, userId, name, cohort, allowTransfer],
+  );
+  return r.rows[0]?.id as string | undefined;
 }
 
 /* ------------------------------------------------------------------ sample -- */
@@ -412,11 +414,14 @@ export async function linkTrainee(centreId: string, userId: string, name: string
  */
 export async function seedSampleCentre(): Promise<string> {
   const have = await db().query("select id from centres where sample = true limit 1");
-  if (have.rows[0]) return have.rows[0].id;
+  if (have.rows[0]) {
+    await seedSupportPractice(have.rows[0].id);
+    return have.rows[0].id;
+  }
   const cid = "sample-lucknow";
   await db().query(`insert into centres (id, name, city, sample) values ($1, $2, $3, true)`, [
     cid,
-    "Lucknow Skills Centre (sample)",
+    "Flinkit Customer Support (demo)",
     "Lucknow",
   ]);
   const nextDay = (weekday: number, hour: number) => {
@@ -467,6 +472,7 @@ export async function seedSampleCentre(): Promise<string> {
       [id(), tid, score, ready, weak],
     );
   }
+  await seedSupportPractice(cid);
   return cid;
 }
 
@@ -507,10 +513,20 @@ export async function migrateAssignments(client: pg.Pool = db()) {
     );
     -- How much of the check is practical (0 to 100); null lets the panel pick for the role.
     alter table assignments add column if not exists practical integer;
+    alter table assignments add column if not exists customer_complaint text;
+    alter table assignments alter column set_by set default 'Practice owner';
+    alter table assignments add column if not exists archived boolean not null default false;
+    update assignments set archived = true
+      where not archived and id in ('sample-charge-' || centre_id || '-ta',
+        'sample-charge-' || centre_id || '-hi', 'sample-charge-' || centre_id || '-en')
+        and centre_id in (select id from centres where sample);
+    update centres set name = 'Flinkit Customer Support (demo)'
+      where id = 'sample-lucknow' and sample and name = 'Lucknow Skills Centre (sample)';
   `);
 }
 
 export interface Assignment {
+  customerComplaint?: string;
   id: string;
   title: string;
   role: string;
@@ -526,6 +542,7 @@ export interface Assignment {
 
 const toAssignment = (r: Record<string, unknown>): Assignment => ({
   id: r.id as string,
+  customerComplaint: (r.customer_complaint as string) || undefined,
   title: r.title as string,
   role: r.role as string,
   purpose: (r.purpose as string) ?? "",
@@ -539,6 +556,7 @@ const toAssignment = (r: Record<string, unknown>): Assignment => ({
 });
 
 export async function createAssignment(a: {
+  customerComplaint?: string;
   centreId: string;
   title: string;
   role: string;
@@ -554,9 +572,20 @@ export async function createAssignment(a: {
   practical?: number | null;
 }) {
   const aid = id();
-  await db().query(
-    `insert into assignments (id, centre_id, title, role, purpose, language, questions, material, pass_score, due_at, audience, set_by, practical)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+  const targets = [...new Set(a.traineeIds ?? [])];
+  // Validate membership and publish the assignment and its recipients in one statement.
+  const r = await db().query(
+    `with recipients as (
+       select id, name from trainees where centre_id = $2 and id = any($15::text[]) for share
+     ), created as (
+       insert into assignments (id, centre_id, title, role, purpose, language, questions, material, pass_score, due_at, audience, set_by, practical, customer_complaint)
+       select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+        where $11 = 'all' or (cardinality($15) > 0 and cardinality($15) = (select count(*) from recipients))
+       returning id
+     ), targeted as (
+       insert into assignment_targets (assignment_id, trainee_id) select created.id, recipients.id from created, recipients
+     )
+     select id, array(select name from recipients order by name, id) as names from created`,
     [
       aid,
       a.centreId,
@@ -569,14 +598,28 @@ export async function createAssignment(a: {
       a.passScore ?? 70,
       a.dueAt ?? null,
       a.everyone ? "all" : "named",
-      a.setBy ?? "Placement officer",
-      a.practical ?? null,
+      a.setBy || "Practice owner",
+      a.customerComplaint ? 100 : a.practical ?? null,
+      a.customerComplaint || null,
+      targets,
     ],
   );
-  for (const t of a.traineeIds ?? []) {
-    await db().query(`insert into assignment_targets (assignment_id, trainee_id) values ($1, $2) on conflict do nothing`, [aid, t]);
-  }
-  return aid;
+  return r.rows[0] as { id: string; names: string[] } | undefined;
+}
+
+/** Seed owner-assigned role-plays only for the sample centre. */
+export async function seedSupportPractice(centreId: string) {
+  await db().query(
+    `insert into assignments
+       (id, centre_id, title, role, purpose, language, customer_complaint, audience, set_by, practical)
+     select 'sample-charge-' || c.id || '-multilingual', c.id, 'Duplicate charge',
+            'Customer support agent', 'One order. Two UPI debits. You’re the support agent. Help the caller in Tamil, Hindi and English as they switch languages.',
+            'ta', 'ஒரே ஆர்டருக்கு இரண்டு முறை பணம் எடுத்திருக்கீங்க! என் பணம் எப்போ திரும்ப வரும்?',
+            'all', 'Flinkit Support Team Lead', 100
+       from centres c where c.id = $1 and c.sample on conflict (id) do update set purpose = excluded.purpose
+        where assignments.purpose is distinct from excluded.purpose`,
+    [centreId],
+  );
 }
 
 /** What a trainee has been asked to take, newest first, with how they did. */
@@ -586,7 +629,7 @@ export async function assignmentsForTrainee(traineeId: string) {
        from assignments a
        join trainees tr on tr.id = $1 and tr.centre_id = a.centre_id
        left join assignment_targets t on t.assignment_id = a.id and t.trainee_id = $1
-      where a.audience = 'all' or t.trainee_id is not null
+      where not a.archived and (a.audience = 'all' or t.trainee_id is not null)
       order by (coalesce(t.status, 'pending') = 'done'), a.due_at nulls last, a.created_at desc`,
     [traineeId],
   );
@@ -604,7 +647,7 @@ export async function assignmentForTrainee(assignmentId: string, traineeId: stri
     `select a.* from assignments a
        join trainees tr on tr.id = $2 and tr.centre_id = a.centre_id
        left join assignment_targets t on t.assignment_id = a.id and t.trainee_id = $2
-      where a.id = $1 and (a.audience = 'all' or t.trainee_id is not null)`,
+      where a.id = $1 and not a.archived and (a.audience = 'all' or t.trainee_id is not null)`,
     [assignmentId, traineeId],
   );
   return r.rows[0] ? toAssignment(r.rows[0]) : null;
@@ -631,19 +674,21 @@ export async function recordAttempt(a: {
 /** Every assignment at the centre, with how many have done it, passed, failed or been flagged. */
 export async function assignmentOverview(centreId: string) {
   const r = await db().query(
-    `select a.*,
-            case when a.audience = 'all' then (select count(*)::int from trainees where centre_id = a.centre_id)
-                 else (select count(*)::int from assignment_targets where assignment_id = a.id) end as assigned,
-            (select count(*)::int from assignment_targets where assignment_id = a.id and status = 'done') as done,
-            (select count(*)::int from assignment_targets where assignment_id = a.id and passed) as passed,
-            (select count(*)::int from assignment_targets where assignment_id = a.id and status = 'done' and not passed) as failed,
-            (select count(*)::int from assignment_targets where assignment_id = a.id and flagged) as flagged
-       from assignments a where a.centre_id = $1 order by a.created_at desc`,
+    `select a.*, counts.* from assignments a cross join lateral (
+       select count(*)::int as assigned,
+              count(*) filter (where t.status = 'done')::int as done,
+              count(*) filter (where t.status = 'done' and t.passed)::int as passed,
+              count(*) filter (where t.status = 'done' and not t.passed)::int as failed,
+              count(*) filter (where t.flagged)::int as flagged
+         from trainees tr left join assignment_targets t on t.trainee_id = tr.id and t.assignment_id = a.id
+        where tr.centre_id = a.centre_id and (a.audience = 'all' or t.trainee_id is not null)
+     ) counts where a.centre_id = $1 and not a.archived order by a.created_at desc`,
     [centreId],
   );
   return r.rows.map((x) => ({
     ...toAssignment(x),
     due: x.due_at ? when(x.due_at) : null,
+    audience: x.audience,
     assigned: x.assigned,
     done: x.done,
     pending: Math.max(0, x.assigned - x.done),
@@ -655,13 +700,15 @@ export async function assignmentOverview(centreId: string) {
 
 /** One assignment's cohort: everyone it's for, done or not, with score, pass and flags. */
 export async function assignmentCohort(centreId: string, assignmentId: string) {
-  const a = await db().query("select * from assignments where id = $1 and centre_id = $2", [assignmentId, centreId]);
+  const a = await db().query("select * from assignments where id = $1 and centre_id = $2 and not archived", [assignmentId, centreId]);
   if (!a.rows[0]) return null;
   const all = a.rows[0].audience === "all";
   const r = await db().query(
-    `select tr.id, tr.name, tr.sample, t.status, t.score, t.passed, t.flagged, t.completed_at, t.interview_id
+    `select tr.id, tr.name, tr.sample, t.status, t.score, t.passed, t.flagged, t.completed_at, m.weak_skills
        from trainees tr
        left join assignment_targets t on t.trainee_id = tr.id and t.assignment_id = $1
+       left join lateral (select weak_skills from mock_results
+         where trainee_id = tr.id and interview_id = t.interview_id order by created_at desc limit 1) m on true
       where tr.centre_id = $2 and ($3 or t.trainee_id is not null)
       order by (t.status = 'done') desc nulls last, t.score desc nulls last, tr.name`,
     [assignmentId, centreId, all],
@@ -671,11 +718,14 @@ export async function assignmentCohort(centreId: string, assignmentId: string) {
     people: r.rows.map((x) => ({
       traineeId: x.id,
       name: x.name,
+      sample: x.sample,
+      needsWork: x.weak_skills ?? [],
       status: x.status ?? "pending",
       score: x.score,
       passed: x.passed,
       flagged: x.flagged ?? false,
       completedAt: x.completed_at ? when(x.completed_at) : null,
+      completedAtIso: x.completed_at ? new Date(x.completed_at).toISOString() : null,
     })),
   };
 }

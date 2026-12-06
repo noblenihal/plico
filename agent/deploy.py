@@ -33,8 +33,8 @@ target = os.environ.get("UPDATE", "")
 make = (lambda **kw: agent_engines.update(resource_name=target, **kw)) if target else agent_engines.create
 remote = make(
     agent_engine=agent_engines.AdkApp(agent=root_agent),
-    display_name="Plico placement desk",
-    description="Who is ready for which placement drive, and booking seats and group sessions after the officer approves.",
+    display_name="Flinkit Customer Support",
+    description="Assign customer-support practice calls, review training results, and plan coaching.",
     requirements=requirements,
     extra_packages=["placement_desk"],
     env_vars={

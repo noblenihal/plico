@@ -52,11 +52,19 @@ Future<void> onInterviewTap(BuildContext context, Map<String, Object?> item) asy
 /// Opens a report that's ready.
 Future<void> openInterviewReport(BuildContext context, Map<String, Object?> item) async {
   final app = context.read<AppState>();
-  final setup = ClassSetup(
-    topic: item['role'] as String? ?? '',
+  final customer = PracticeKind.fromHistory(item) == PracticeKind.customerCall;
+  final topic = item['role'] as String? ?? '';
+  final language = langOf(item['lang']);
+  final setup = customer ? ClassSetup.customerCall(
+    topic: topic,
+    customerComplaint: item['customerComplaint'] as String?,
+    level: app.level,
+    language: language,
+  ) : ClassSetup(
+    topic: topic,
     concepts: const [],
     level: app.level,
-    language: langOf(item['lang']),
+    language: language,
     cohort: app.cohort,
     students: app.classroom.isEmpty ? defaultCast : app.classroom,
     prep: app.prep,
@@ -104,10 +112,12 @@ class _Row extends StatelessWidget {
     final at = DateTime.tryParse(item['startedAt'] as String? ?? '')?.toLocal();
     final mins = ((item['seconds'] as num?) ?? 0) / 60;
     final q = (item['questions'] as num?)?.toInt() ?? 0;
+    final kind = PracticeKind.fromHistory(item);
     final meta = [
+      kind.label,
       if (at != null) timeAgo(at),
       mins >= 1 ? '${mins.round()} min' : 'under a minute',
-      '$q question${q == 1 ? '' : 's'}',
+      if (kind == PracticeKind.interview) '$q question${q == 1 ? '' : 's'}',
     ].join(', ');
 
     final (Widget lead, String action, Color actionColor) = switch (status) {
@@ -139,16 +149,20 @@ class _Row extends StatelessWidget {
         ),
     };
 
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    final actionLabel = Text(action, style: sans(size: 14, weight: FontWeight.w600, color: actionColor));
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       onTap: () => onInterviewTap(context, item),
       leading: lead,
-      title: Text(item['role'] as String? ?? 'Interview', maxLines: 1, overflow: TextOverflow.ellipsis, style: sans(size: 16, weight: FontWeight.w600)),
-      subtitle: Text(
+      title: Text(item['role'] as String? ?? kind.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: sans(size: 16, weight: FontWeight.w600)),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(
         status == 'none' ? '$meta. Report about 2 to 5 credits' : meta,
         style: sans(size: 13, color: C.subtle),
       ),
-      trailing: Text(action, style: sans(size: 14, weight: FontWeight.w600, color: actionColor)),
+      if (compact) actionLabel,
+      ]),
+      trailing: compact ? null : actionLabel,
     );
   }
 }

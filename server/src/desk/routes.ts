@@ -71,7 +71,8 @@ desk.get("/pending", async (c) => {
 });
 
 desk.post("/bookings/:id/:decision{approve|decline}", async (c) => {
-  const r = await decideBooking(c.req.param("id"), c.req.param("decision") === "approve");
+  const cid = await centreOf(c);
+  const r = cid && await decideBooking(cid, c.req.param("id"), c.req.param("decision") === "approve");
   return r ? c.json({ ok: true, booking: r }) : c.json({ error: "That booking isn't waiting for a decision." }, 404);
 });
 
@@ -128,7 +129,11 @@ desk.get("/costs", async (c) => {
   return cid ? c.json(await costs(cid)) : c.json({ error: "No centre set up yet." }, 404);
 });
 
-const Link = z.object({ email: z.string().email(), name: z.string().min(1).max(60), cohort: z.enum(["plico", "usual"]).default("plico") });
+const Link = z.object({
+  email: z.string().trim().email(), name: z.string().trim().min(1).max(60),
+  cohort: z.enum(["plico", "usual"]).default("plico"),
+  allowTransfer: z.boolean().default(true), // Existing API callers can move an account.
+});
 
 /** Enrols a Plico account as a trainee of the centre, so their live mocks show on the desk. */
 desk.post("/trainees/link", async (c) => {
@@ -137,13 +142,15 @@ desk.post("/trainees/link", async (c) => {
   if (!cid || !body) return c.json({ error: "Send email and name." }, 400);
   const u = await db().query("select id from users where lower(email) = lower($1)", [body.email]);
   if (!u.rows[0]) return c.json({ error: "No Plico account with that email." }, 404);
-  const tid = await linkTrainee(cid, u.rows[0].id, body.name, body.cohort);
+  const tid = await linkTrainee(cid, u.rows[0].id, body.name, body.cohort, body.allowTransfer);
+  if (!tid) return c.json({ error: "This account already belongs to another centre." }, 409);
   return c.json({ ok: true, traineeId: tid });
 });
 
 /* ------------------------------------------------------------- assignments -- */
 
 const NewAssignment = z.object({
+  customerComplaint: z.string().trim().max(300).optional(),
   title: z.string().trim().min(2).max(120),
   role: z.string().trim().min(2).max(200),
   purpose: z.string().trim().max(500).default(""),
@@ -153,10 +160,11 @@ const NewAssignment = z.object({
   passScore: z.number().int().min(30).max(100).default(70),
   dueAt: z.string().optional(),
   names: z.array(z.string().min(1)).max(200).default([]),
+  traineeIds: z.array(z.string().min(1)).max(200).optional(),
   everyone: z.boolean().default(false),
-  setBy: z.string().trim().max(60).default("Placement officer"),
+  setBy: z.string().trim().max(60).optional(),
   /** How much of the check is practical, 0 to 100. Leave out to let the panel pick for the role. */
-  practical: z.number().int().min(0).max(100).nullable().default(null),
+  practical: z.number().int().min(0).max(100).nullable().optional(),
 });
 
 /** A manager sets a check: what to ask, the pass bar, the deadline and who takes it. */
@@ -166,26 +174,29 @@ desk.post("/assignments", async (c) => {
   if (!cid || !body) return c.json({ error: "Send title, role, and names or everyone: true." }, 400);
   const due = body.dueAt ? new Date(body.dueAt) : null;
   if (due && Number.isNaN(due.getTime())) return c.json({ error: "dueAt must be an ISO date-time." }, 400);
-  const found = body.everyone ? [] : await findTrainees(cid, body.names);
-  if (!body.everyone && !found.some((f) => f.traineeId)) return c.json({ error: "None of those names are trainees here." }, 400);
-  const aid = await createAssignment({
+  const found = body.everyone || body.traineeIds ? [] : await findTrainees(cid, body.names);
+  const traineeIds = body.everyone ? [] : body.traineeIds ?? found.flatMap(f => f.traineeId ? [f.traineeId] : []);
+  if (!body.everyone && !traineeIds.length) return c.json({ error: "Select people at this centre or choose everyone." }, 400);
+  const assignment = await createAssignment({
     centreId: cid,
     title: body.title,
     role: body.role,
     purpose: body.purpose,
+    customerComplaint: body.customerComplaint,
     language: body.language,
     questions: body.questions,
     material: body.material,
     passScore: body.passScore,
     practical: body.practical,
     dueAt: due,
-    traineeIds: found.filter((f) => f.traineeId).map((f) => f.traineeId!),
+    traineeIds,
     everyone: body.everyone,
     setBy: body.setBy,
   });
+  if (!assignment) return c.json({ error: "The selected people must all belong to this centre. Refresh the roster and try again." }, 400);
   return c.json({
-    id: aid,
-    assignedTo: body.everyone ? "everyone at the centre" : found.filter((f) => f.traineeId).map((f) => f.name),
+    id: assignment.id,
+    assignedTo: body.everyone ? "everyone at the centre" : assignment.names,
     notFound: found.filter((f) => !f.traineeId).map((f) => f.asked),
   });
 });

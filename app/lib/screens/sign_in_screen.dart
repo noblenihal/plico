@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../cast.dart';
 import '../models.dart';
 import '../services/api.dart';
 import '../services/google_auth.dart';
@@ -78,8 +77,9 @@ class _SignInScreenState extends State<SignInScreen> {
       final token = await GoogleAuth.authenticate();
       await _finishGoogle(token);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Google sign-in was cancelled or failed.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -224,11 +224,11 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = Text(
-      'Face the panel\nbefore the real one.',
+      'Practise difficult\nconversations out loud.',
       style: sans(size: wide ? 48 : 34, weight: FontWeight.w700, height: 1.08),
     );
     final blurb = Text(
-'Rehearse your exact interview: the questions, the follow-ups, the pressure.',
+      'Prepare for a job interview, handle a customer complaint or practise a difficult conversation with AI.',
       style: sans(size: wide ? 18 : 16, color: C.subtle, height: 1.5),
     );
     final brand = Row(
@@ -239,127 +239,69 @@ class _Hero extends StatelessWidget {
       ],
     );
 
-    if (!wide) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          brand,
-          const SizedBox(height: 28),
-          title,
-          const SizedBox(height: 12),
-          blurb,
-          const SizedBox(height: 22),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 56,
-                  child: Stack(
-                    children: [
-                      for (final (i, s) in defaultCast.indexed)
-                        Positioned(
-                          left: i * 40.0,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(color: C.canvas, width: 3),
-                            ),
-                            child: Portrait(student: s, size: 52),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const Kiko(height: 72),
-            ],
-          ),
-        ],
-      );
-    }
-
-    // Wide: the class itself, waiting for you.
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        brand,
+        SizedBox(height: wide ? 40 : 24),
+        title,
+        const SizedBox(height: 12),
+        blurb,
+        const SizedBox(height: 22),
+        const _PartnerGallery(),
+      ],
+    );
+    if (!wide) return content;
     return Container(
-      padding: const EdgeInsets.all(48),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
           colors: [Color(0xFF0F172A), C.canvas],
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          brand,
-          const Spacer(),
-          title,
-          const SizedBox(height: 16),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: blurb,
-          ),
-          const SizedBox(height: 36),
-          SizedBox(
-            height: 260,
-            child: Row(
-              children: [
-                for (final (i, s) in defaultCast.take(4).indexed) ...[
-                  if (i > 0) const SizedBox(width: 12),
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(R.lg),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Image.asset(s.portrait, fit: BoxFit.cover),
-                          Positioned(
-                            left: 8,
-                            bottom: 8,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xB3090D16),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                s.name,
-                                style: sans(size: 13, weight: FontWeight.w500),
-                              ),
-                            ),
-                          ),
-                          if (i == 1)
-                            Positioned(
-                              top: 8,
-                              right: 8,
-                              child: Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: const BoxDecoration(
-                                  color: C.amber,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.front_hand,
-                                  size: 16,
-                                  color: Color(0xFF1A1200),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const Spacer(),
-        ],
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(36),
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 720), child: content),
+        ),
       ),
+    );
+  }
+}
+
+class _PartnerGallery extends StatelessWidget {
+  const _PartnerGallery();
+
+  @override
+  Widget build(BuildContext context) {
+    const partners = [
+      // Each portrait is someone the app really puts on a call: the support customer and three interviewers.
+      ('Customer', 'mature-customer'),
+      ('HR interviewer', 'riya'),
+      ('Board member', 'kulkarni'),
+      ('Startup founder', 'arjun'),
+    ];
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (index, partner) in partners.indexed) ...[
+          if (index > 0) const SizedBox(width: 8),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              AspectRatio(
+                aspectRatio: 0.85,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.asset('assets/portraits/${partner.$2}.jpg', fit: BoxFit.cover, excludeFromSemantics: true),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(partner.$1, style: sans(size: 13, weight: FontWeight.w600)),
+            ]),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -417,7 +359,7 @@ class _SignInCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Sign in to start practising',
+            'Start your first rehearsal',
             style: sans(size: 20, weight: FontWeight.w600),
           ),
           const SizedBox(height: 10),
@@ -577,8 +519,8 @@ class _SignInCard extends StatelessWidget {
           const GetTheApp(),
           const SizedBox(height: 14),
           Text(
-            'Credits pay for your interviews and reports. '
-            'Your interviews are saved as text to improve Plico.',
+            'Credits cover voice practice and feedback. '
+            'Plico records practice calls for your feedback report.',
             textAlign: TextAlign.center,
             style: sans(size: 12.5, color: C.muted),
           ),

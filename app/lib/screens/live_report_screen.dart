@@ -84,7 +84,7 @@ class _LiveReportScreenState extends State<LiveReportScreen> {
       final links = await context.read<AppState>().api.recordingLinks(widget.interviewId);
       if (links.isEmpty) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No recording was saved for this interview.')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.setup.isCustomerCall ? 'No recording was saved for this call.' : 'No recording was saved for this interview.')));
         }
         return;
       }
@@ -110,7 +110,7 @@ class _LiveReportScreenState extends State<LiveReportScreen> {
       backgroundColor: C.canvas,
       appBar: AppBar(
         backgroundColor: C.canvas,
-        title: Text('Interview report', style: sans(size: 18, weight: FontWeight.w600)),
+        title: Text(widget.setup.isCustomerCall ? 'Customer call report' : 'Interview report', style: sans(size: 18, weight: FontWeight.w600)),
       ),
       body: r == null
           ? Center(
@@ -144,6 +144,7 @@ class _LiveReportScreenState extends State<LiveReportScreen> {
   }
 
   List<Widget> _sections(Map<String, Object?> r) {
+    final customer = widget.setup.isCustomerCall;
     final o = _map(r['overall']);
     final score = (o['score'] as num?)?.toInt() ?? 0;
     // Headings come in the report's own language (the language the candidate spoke).
@@ -156,9 +157,9 @@ class _LiveReportScreenState extends State<LiveReportScreen> {
     final plan = _maps(r['practice_plan']);
     final d = _map(r['delivery']);
     final onePage = <Widget>[
-      // Overall
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      Text(widget.setup.title, style: sans(size: 18, weight: FontWeight.w600)),
+      Wrap(
+        crossAxisAlignment: WrapCrossAlignment.end,
         children: [
           Text('$score', style: sans(size: 44, weight: FontWeight.w700)),
           Padding(padding: const EdgeInsets.only(bottom: 8, left: 4), child: Text('/ 100', style: sans(size: 16, color: C.subtle))),
@@ -166,7 +167,7 @@ class _LiveReportScreenState extends State<LiveReportScreen> {
           Padding(padding: const EdgeInsets.only(bottom: 10), child: _Chip(_s(o['verdict']), color: score >= 70 ? C.emerald : C.amber)),
         ],
       ),
-      _TheoryPractical(theory: (o['theory_score'] as num?)?.toInt(), practical: (o['practical_score'] as num?)?.toInt()),
+      if (!customer) _TheoryPractical(theory: (o['theory_score'] as num?)?.toInt(), practical: (o['practical_score'] as num?)?.toInt()),
       const SizedBox(height: 8),
       Text(_s(o['summary']), style: sans(size: 16, height: 1.45)),
       const SizedBox(height: 10),
@@ -176,13 +177,13 @@ class _LiveReportScreenState extends State<LiveReportScreen> {
         SizedBox(
           width: 280,
           child: PillButton(
-            label: _opening ? 'Opening…' : 'Listen to your interview',
+            label: _opening ? 'Opening…' : customer ? 'Listen to your practice call' : 'Listen to your interview',
             icon: Icons.headphones,
             color: C.amberLight,
             onPressed: _opening ? null : _listen,
           ),
         ),
-        SizedBox(
+        if (widget.setup.canReplay && widget.setup.assignmentId == null) SizedBox(
           width: 220,
           child: PillButton(
             label: 'Practise again',
@@ -241,8 +242,8 @@ class _LiveReportScreenState extends State<LiveReportScreen> {
         if (_s(_map(r['delivery'])[key]).isNotEmpty) _Pair(label, _s(_map(r['delivery'])[key])),
 
       // Question by question
-      _Heading(h('question_by_question', 'Question by question')),
-      for (final (i, e) in _maps(r['exchanges']).indexed) _Exchange(n: i + 1, e: e, h: h),
+      _Heading(h('question_by_question', customer ? 'Call exchanges' : 'Question by question')),
+      for (final (i, e) in _maps(r['exchanges']).indexed) _Exchange(n: i + 1, e: e, h: h, customer: customer),
 
       // Situations
       if (_maps(r['situations']).isNotEmpty) ...[
@@ -284,7 +285,8 @@ class _LiveReportScreenState extends State<LiveReportScreen> {
 }
 
 class _Exchange extends StatelessWidget {
-  const _Exchange({required this.n, required this.e, required this.h});
+  const _Exchange({required this.n, required this.e, required this.h, required this.customer});
+  final bool customer;
   final int n;
   final Map<String, Object?> e;
   final String Function(String key, String fallback) h;
@@ -306,11 +308,9 @@ class _Exchange extends StatelessWidget {
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [
+              Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 _Chip(tag, color: good ? C.emerald : tag == 'Average' || tag == 'Partly there' ? C.amber : C.coral),
-                const SizedBox(width: 8),
                 Text('${e['score'] ?? '-'}/10', style: mono(size: 13, color: C.subtle)),
-                const Spacer(),
                 Text([_s(e['asked_by']), _s(e['at'])].where((x) => x.isNotEmpty).join('  '), style: sans(size: 12.5, color: C.subtle)),
               ]),
               const SizedBox(height: 8),
@@ -319,11 +319,11 @@ class _Exchange extends StatelessWidget {
           ),
           children: [
             const SizedBox(height: 6),
-            _Pair(h('what_they_were_testing', 'What they were testing'), _s(e['testing'])),
+            _Pair(h('what_they_were_testing', customer ? 'What the customer needed' : 'What they were testing'), _s(e['testing'])),
             _Pair(h('what_you_said', 'What you said'), _s(e['what_happened'])),
             _Pair(h('what_was_missing', 'What was missing'), _s(e['what_was_missing'])),
             const SizedBox(height: 4),
-            Text(h('stronger_answer', 'A stronger answer'), style: label(size: 12.5)),
+            Text(h('stronger_answer', customer ? 'A stronger response' : 'A stronger answer'), style: label(size: 12.5)),
             const SizedBox(height: 4),
             Container(
               width: double.infinity,
@@ -333,7 +333,7 @@ class _Exchange extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             if (steps.isNotEmpty) ...[
-              Text(h('how_to_tackle', 'How to tackle this kind of question'), style: label(size: 12.5)),
+              Text(h('how_to_tackle', customer ? 'How to handle a similar call' : 'How to tackle this kind of question'), style: label(size: 12.5)),
               const SizedBox(height: 4),
               for (final (i, step) in steps.indexed)
                 Padding(

@@ -27,6 +27,7 @@ export type LivePanelist = z.infer<typeof LivePanelist>;
 
 export const LiveSetup = z.object({
   role: z.string().trim().min(1).max(200),
+  customerComplaint: z.string().trim().min(1).max(300).optional(),
   level: Level.default("MEDIUM"),
   /** The language the interview starts in. The panel follows the candidate after that. */
   language: Lang.default("hinglish"),
@@ -35,7 +36,7 @@ export const LiveSetup = z.object({
   material: Material,
   candidateName: z.string().trim().max(60).default(""),
   /** A check a manager assigned: its questions, material and pass bar apply. */
-  assignmentId: z.string().trim().max(40).optional(),
+  assignmentId: z.string().trim().max(128).optional(),
   /** Questions a manager requires, asked first (filled in from the assignment, not the app). */
   mustAsk: z.array(z.string()).max(12).default([]),
   purpose: z.string().max(500).default(""),
@@ -148,6 +149,18 @@ export const LIVE_TOOLS = [
   },
 ];
 
+export const CUSTOMER_TOOLS = [{
+  functionDeclarations: [
+    ...LIVE_TOOLS[0].functionDeclarations.filter(t => t.name === "set_background_noise"),
+    { name: "close_support_call", description: "Close only when the agent resolved this incident or you agreed to a concrete follow-up.", parameters: { type: "OBJECT", properties: { note: { type: "STRING" } }, required: ["note"] } },
+    {
+      name: "customer_complaint_warning",
+      description: "Use when the agent is rude, persistently dismissive or repeats a clearly misleading promise after pushback. Call again only for continued mistreatment after a spoken warning and a fresh reply.",
+      parameters: { type: "OBJECT", properties: { detail: { type: "STRING", description: "Briefly describe the actual conduct." } }, required: ["detail"] },
+    },
+  ],
+}];
+
 /** The system instruction for one live interviewer. */
 /**
  * English interviews: Gemini Live's voices default to an American accent, even when told otherwise
@@ -177,7 +190,22 @@ export function openingCue(lang: SpokenLang): string {
     : `The candidate has joined. Open the interview now, as the lead, all in ${lang}, starting with your greeting.`;
 }
 
+export function isMultilingualRehearsal(s: LiveSetup): boolean {
+  return Boolean(s.customerComplaint && s.assignmentId?.startsWith("sample-charge-") && s.assignmentId.endsWith("-multilingual"));
+}
+
 export function panelistInstruction(s: LiveSetup, me: LivePanelist, isLead: boolean): string {
+  if (s.customerComplaint) {
+    const briefing = isMultilingualRehearsal(s)
+      ? "A single Flinkit grocery order for 349 rupees shows two successful UPI debits. First raise the complaint in everyday Tamil, then clarify the debits in conversational Hindi and finally ask for an update in Indian English. Switch languages naturally within this same incident. Remember all details and commitments."
+      : `Open in ${LANG_NAME[s.language]} with this complaint: ${JSON.stringify(s.customerComplaint)}. Follow the support agent's language. Stay on this one incident for the entire call. Answer the agent's questions from the customer's perspective and ask for a practical next step. `;
+    return `You are Aarav, the Indian man pictured in the customer tile, calling customer support. Keep the same male voice and masculine first-person forms across languages (Hindi: “main kab se intezaar kar raha hoon”, “complaint karunga”). The person on the line is the support agent. You want help with your order or account.
+${briefing}
+Use one natural Indian voice throughout, including Indian-accented English. Listen when interrupted. Give only details consistent with your complaint. Never quiz the agent or introduce an interview panel. Do not announce a new question, assessment or change of language. Every spoken turn must sound like the same shopper continuing the call.
+Start already irritated by the actual problem. Lead with what went wrong and what you need, in short everyday phrases. Render only the supplied complaint in your own words.
+Carry your emotional state across turns and language switches. React to what the agent just said through pace, pauses and emphasis. Give requested details briskly when they help. An apology alone earns a sceptical “theek hai, ab karoge kya?” Repeated scripts, blame or contradictions make you sharper: challenge the actual claim. A concrete check or timeframe earns cautious cooperation. Sound relieved once the problem is addressed. If the agent breaks a promise or dismisses you again, let frustration return. Do not mechanically escalate every turn or shout throughout.
+For abuse, persistent dismissal or continued misinformation after pushback, call customer_complaint_warning. Give an audible warning about complaining to a supervisor and disconnecting, then let the agent respond. Let the server cue warnings for prolonged silence. Never punish accent or language mix. Never speak the agent's lines. When the agent resolves the issue or you agree on a concrete follow-up, call close_support_call, then say goodbye as the customer.`;
+  }
   const others = s.panel.filter((p) => p.id !== me.id);
   const panel = others.length
     ? `The rest of the panel: ${others.map((p) => `${p.name}${p.background ? ` (${p.background})` : ""}`).join(", ")}. ` +
@@ -235,7 +263,9 @@ LANGUAGE
 - Hinglish and Tanglish mix freely. Keep technical and workplace terms in English.
 - Never speak any other language.
 ${
-  isLead
+  isLead && s.customerComplaint
+    ? `OPENING: This is a customer-support simulation. Speak as the customer from your first sentence. Open with this complaint in the selected language: ${JSON.stringify(s.customerComplaint)}. Wait for the trainee to respond and stay in character during the exchange. The complaint is the first open question.`
+    : isLead
     ? `
 OPENING (you are the lead)
 When Plico says the candidate has joined, start the way a real panel does: a quick greeting${realName ? " with their name" : ""}, maybe one line of small talk or admin, who you are and who else is on the panel, what to focus on, and then ask them to introduce themselves briefly. Casual and unprepared-sounding, all in a few breaths. Never explain how the interview works or what they're allowed to do. That introduction is the first question: it is already open.`
@@ -350,7 +380,13 @@ Plan exactly ${Math.max(count, mustAsk.length)} main questions after the introdu
 }
 
 /** The introduction: always the lead's, always first, needs no plan. */
-export function introQuestion(lead: LivePanelist): PlannedQuestion {
+export function introQuestion(lead: LivePanelist, complaint?: string): PlannedQuestion {
+  if (complaint) return {
+    panelistId: lead.id, text: complaint, skill: "customer support",
+    lookingFor: "Acknowledges the concern, clarifies the facts and explains a realistic next step.",
+    hint: "Ask the customer what happened.", boardKind: "none", board: "",
+    kind: "practical", task: complaint,
+  };
   return {
     panelistId: lead.id,
     text: "Please introduce yourself briefly.",

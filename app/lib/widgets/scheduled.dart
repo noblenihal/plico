@@ -46,22 +46,38 @@ class _ScheduledSectionState extends State<ScheduledSection> {
 
   void _start(Map<String, Object?> a) {
     final app = context.read<AppState>();
+    final complaint = (a['customerComplaint'] as String?)?.trim();
+    final topic = a['role'] as String? ?? '';
+    final language = _lang(a['language']);
+    final id = a['id'] as String;
+    final title = a['title'] as String?;
     startLiveInterview(
       context,
       app,
-      ClassSetup(
-        topic: a['role'] as String? ?? '',
+      complaint != null && complaint.isNotEmpty ? ClassSetup.customerCall(
+        topic: topic, customerComplaint: complaint, level: app.level, language: language,
+        assignmentId: id, assignmentTitle: title,
+      ) : ClassSetup(
+        topic: topic,
         concepts: const [],
         level: app.level,
-        language: _lang(a['language']),
+        language: language,
         cohort: app.cohort,
         students: app.classroom.isEmpty ? defaultCast : app.classroom,
         prep: app.prep,
         round: Round.general,
-        assignmentId: a['id'] as String?,
-        assignmentTitle: a['title'] as String?,
+        assignmentId: id,
+        assignmentTitle: title,
       ),
-    ).then((_) => _load());
+    ).then((_) async {
+      // The server saves the result after it stores the recording, which can finish after the
+      // learner is back here: look again a little later so the outcome shows without a reload.
+      for (final wait in const [Duration.zero, Duration(seconds: 4), Duration(seconds: 10)]) {
+        await Future<void>.delayed(wait);
+        if (!mounted) return;
+        await _load();
+      }
+    });
   }
 
   String _due(Object? iso) {
@@ -80,10 +96,9 @@ class _ScheduledSectionState extends State<ScheduledSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 18),
-        Row(children: [
-          Text('Scheduled for you', style: sans(size: 18, weight: FontWeight.w700)),
-          const SizedBox(width: 8),
-          if (_centre.isNotEmpty) Flexible(child: Text(_centre, overflow: TextOverflow.ellipsis, style: sans(size: 13, color: C.subtle))),
+        Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text('Assigned practice', style: sans(size: 18, weight: FontWeight.w700)),
+          if (_centre.isNotEmpty) Text(_centre, style: sans(size: 13, color: C.subtle)),
         ]),
         const SizedBox(height: 8),
         for (final a in _items) _Card(a: a, due: _due(a['dueAt']), onStart: () => _start(a)),
@@ -101,8 +116,10 @@ class _Card extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final done = a['status'] == 'done';
-    final passed = a['passed'] == true;
     final score = (a['score'] as num?)?.toInt();
+    final bar = (a['passScore'] as num?)?.toInt();
+    final passed = a['passed'] as bool? ?? (score != null && bar != null && score >= bar);
+    final customer = (a['customerComplaint'] as String?)?.trim().isNotEmpty == true;
     final purpose = (a['purpose'] as String? ?? '').trim();
     final questions = (a['questions'] as List?)?.length ?? 0;
     return Container(
@@ -113,45 +130,46 @@ class _Card extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: done ? C.border : C.amber.withValues(alpha: 0.5)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(a['title'] as String? ?? '', style: sans(size: 16, weight: FontWeight.w600)),
-                const SizedBox(height: 2),
-                Text(
-                  [
-                    'Set by ${a['setBy'] ?? 'your manager'}',
-                    a['role'] as String? ?? '',
-                    if (due.isNotEmpty && !done) due,
-                    if (questions > 0) '$questions set question${questions == 1 ? '' : 's'}',
-                  ].where((x) => x.isNotEmpty).join('  ·  '),
-                  style: sans(size: 13, color: C.subtle),
-                ),
-                if (purpose.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(purpose, maxLines: 2, overflow: TextOverflow.ellipsis, style: sans(size: 13.5, height: 1.35)),
-                ],
-              ],
+          Text(a['title'] as String? ?? '', style: sans(size: 16, weight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text([
+            'Assigned by ${a['setBy'] ?? 'your manager'}',
+            customer ? 'Customer call · You are the support agent' : 'Interview · ${a['role'] ?? ''}',
+            if (due.isNotEmpty && !done) due,
+            if (!customer && questions > 0) '$questions set question${questions == 1 ? '' : 's'}',
+            if (customer) 'Pass: the customer confirms the next step'
+            else if (bar != null) 'Pass score $bar/100',
+          ].join('  ·  '), style: sans(size: 13, color: C.subtle)),
+          if (purpose.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(purpose, style: sans(size: 13.5, height: 1.35)),
+          ],
+          if (done) ...[
+            const SizedBox(height: 8),
+            Text(
+                customer
+                    ? passed
+                        ? score == 100 ? 'Passed · the customer accepted your next step' : 'Passed'
+                        // The score alone can't tell a hang-up from an older early end: say what's true of both.
+                        : 'Not passed yet · the customer didn\'t accept a next step'
+                    : '${passed ? 'Passed' : 'Not passed yet'}${score == null ? '' : ' · $score/100'}',
+                style: sans(size: 14, weight: FontWeight.w600, color: passed ? C.emeraldLight : C.amberLight)),
+          ],
+          if (!done || !passed) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: 170,
+              child: PillButton(
+                label: done ? customer ? 'Retry call' : 'Retry interview' : customer ? 'Start call' : 'Start interview',
+                icon: Icons.mic_none,
+                height: 44,
+                onPressed: onStart,
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          if (done)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: (passed ? C.emerald : C.coral).withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                '${passed ? 'Passed' : 'Not yet'}${score != null ? ' · $score' : ''}',
-                style: sans(size: 13, weight: FontWeight.w600, color: passed ? C.emerald : C.coral),
-              ),
-            )
-          else
-            SizedBox(width: 110, child: PillButton(label: 'Start', icon: Icons.mic_none, height: 44, onPressed: onStart)),
+          ],
         ],
       ),
     );

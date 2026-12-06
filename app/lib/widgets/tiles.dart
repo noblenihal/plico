@@ -157,19 +157,21 @@ class YouTile extends StatelessWidget {
     required this.textMode,
     required this.muted,
     this.picture = '',
+    this.displayName = 'You',
   });
   final bool listening;
   final double level;
   final bool textMode;
   final bool muted;
   final String picture;
+  final String displayName;
 
   @override
   Widget build(BuildContext context) {
     final off = muted && !textMode && !listening;
     final state = textMode ? 'typing' : off ? 'muted' : listening ? 'recording' : 'mic paused';
     return Semantics(
-      label: 'You, $state',
+      label: '$displayName, $state',
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         decoration: BoxDecoration(
@@ -183,7 +185,7 @@ class YouTile extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, box) {
             final size = (math.min(box.maxWidth, box.maxHeight) * 0.45).clamp(32.0, 68.0);
-            final name = off ? 'Muted' : 'You';
+            final name = off ? 'Muted' : displayName;
             return Stack(
               children: [
                 Center(

@@ -66,6 +66,16 @@ class LiveController extends ChangeNotifier {
   String captionWho = '';
   String captionText = '';
   bool captions = true;
+  bool translateCaptions = false;
+  String englishCaption = '';
+  Timer? _translationTimer;
+  int _captionVersion = 0;
+  String _originalPanelLine = '';
+  String _panelSpeaker = '';
+  String userCaption = '';
+  String userEnglishCaption = '';
+  bool _newUserTurn = true;
+  Timer? _userTranslationTimer;
 
   /// The candidate's voice, as the app hears it.
   bool youSpeaking = false;
@@ -116,6 +126,7 @@ class LiveController extends ChangeNotifier {
       'token': app.api.token,
       'setup': {
         'role': setup.topic,
+        if (setup.customerComplaint != null) 'customerComplaint': setup.customerComplaint,
         'level': setup.level.api,
         'language': setup.language.api,
         'round': setup.round.api,
@@ -143,6 +154,7 @@ class LiveController extends ChangeNotifier {
         'token': app.api.token,
         'setup': {
           'role': setup.topic,
+          if (setup.customerComplaint != null) 'customerComplaint': setup.customerComplaint,
           'level': setup.level.api,
           'language': setup.language.api,
           'round': setup.round.api,
@@ -193,17 +205,30 @@ class LiveController extends ChangeNotifier {
         floorId = m['panelistId'] as String?;
       case 'speaker':
         captionWho = m['panelistId'] as String? ?? '';
+        _panelSpeaker = captionWho;
+        _originalPanelLine = '';
+        _newUserTurn = true;
         captionText = '';
+        _queueTranslation();
       case 'caption':
         final who = m['who'] as String? ?? '';
-        if (who != 'you') {
+
+        final part = m['text'] as String? ?? '';
+        if (who == 'you') {
+          userCaption = m['full'] == true || _newUserTurn ? part : userCaption + part;
+          _newUserTurn = false;
+          _queueUserTranslation();
+        } else {
           captionWho = who;
-          captionText = m['full'] == true ? (m['text'] as String? ?? '') : captionText + (m['text'] as String? ?? '');
+          _panelSpeaker = who;
+          _originalPanelLine = m['full'] == true ? part : _originalPanelLine + part;
+          captionText = _originalPanelLine;
+          _queueTranslation();
         }
       case 'turn_done':
       case 'interrupted':
-        if (captionText.trim().isNotEmpty) {
-          transcript.add(TranscriptLine(captionWho, captionText.trim(), voiced: true));
+        if (_originalPanelLine.trim().isNotEmpty) {
+          transcript.add(TranscriptLine(_panelSpeaker, _originalPanelLine.trim(), voiced: true));
         }
       case 'local_playing':
         playing = m['on'] == true;
@@ -299,7 +324,52 @@ class LiveController extends ChangeNotifier {
 
   void toggleCaptions() {
     captions = !captions;
+    _queueTranslation();
+    _queueUserTranslation();
     _notify();
+  }
+
+  void toggleEnglishTranslation() {
+    translateCaptions = !translateCaptions;
+    if (translateCaptions) captions = true;
+    _queueTranslation();
+    _queueUserTranslation();
+    _notify();
+  }
+
+  void _queueUserTranslation() {
+    _userTranslationTimer?.cancel();
+    userEnglishCaption = '';
+    final original = userCaption;
+    if (!captions || !translateCaptions || original.trim().isEmpty) return;
+    _userTranslationTimer = Timer(const Duration(milliseconds: 450), () async {
+      try {
+        final english = await app.api.englishCaption(original);
+        if (_disposed || !captions || !translateCaptions || userCaption != original) return;
+        userEnglishCaption = english;
+        _notify();
+      } on Exception {
+        // Keep the recognised words visible when translation is unavailable.
+      }
+    });
+  }
+
+  void _queueTranslation() {
+    _translationTimer?.cancel();
+    final version = ++_captionVersion;
+    englishCaption = '';
+    final original = captionText.trim();
+    if (!captions || !translateCaptions || original.isEmpty) return;
+    _translationTimer = Timer(const Duration(milliseconds: 450), () async {
+      try {
+        final english = await app.api.englishCaption(original);
+        if (_disposed || version != _captionVersion) return;
+        englishCaption = english;
+        _notify();
+      } on Exception {
+        // Keep the original caption visible if translation is unavailable.
+      }
+    });
   }
 
   /// "Skip question" on the card: the same as saying it.
@@ -370,6 +440,7 @@ class LiveController extends ChangeNotifier {
     app.addRecord(SessionRecord(
       id: report?['interviewId'] as String? ?? startedAt.toIso8601String(),
       topic: setup.topic,
+      customerComplaint: setup.customerComplaint,
       level: setup.level,
       language: setup.language,
       at: startedAt,
@@ -403,6 +474,8 @@ class LiveController extends ChangeNotifier {
     _boardTimer?.cancel();
     workspace.removeListener(_watchBoard);
     LiveAudio.stop();
+    _userTranslationTimer?.cancel();
+    _translationTimer?.cancel();
     workspace.dispose();
     level.dispose();
     super.dispose();

@@ -359,6 +359,20 @@ class TranscriptLine {
   final DateTime at;
 }
 
+enum PracticeKind {
+  interview('Interview'),
+  customerCall('Customer call');
+
+  const PracticeKind(this.label);
+  final String label;
+
+  static PracticeKind fromHistory(Map<String, Object?> item) => switch (item['practiceKind']) {
+    'customer_call' => customerCall,
+    'interview' => interview,
+    _ => (item['customerComplaint'] as String?)?.trim().isNotEmpty == true ? customerCall : interview,
+  };
+}
+
 class SessionRecord {
   const SessionRecord({
     required this.id,
@@ -370,10 +384,12 @@ class SessionRecord {
     required this.total,
     required this.credits,
     required this.seconds,
+    this.customerComplaint,
   });
 
   final String id;
   final String topic;
+  final String? customerComplaint;
   final Level level;
   final Lang language;
   final DateTime at;
@@ -387,6 +403,7 @@ class SessionRecord {
   Map<String, Object?> toJson() => {
         'id': id,
         'topic': topic,
+        'customerComplaint': ?customerComplaint,
         'level': level.name,
         'language': language.name,
         'at': at.toIso8601String(),
@@ -399,6 +416,7 @@ class SessionRecord {
   factory SessionRecord.fromJson(Map<String, Object?> j) => SessionRecord(
         id: j['id'] as String,
         topic: j['topic'] as String,
+        customerComplaint: j['customerComplaint'] as String?,
         level: _byName(Level.values, j['level'], Level.medium),
         language: _byName(Lang.values, j['language'], Lang.en),
         at: DateTime.tryParse(j['at'] as String? ?? '') ?? DateTime.now(),

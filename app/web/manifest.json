@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#11182B",
     "theme_color": "#11182B",
-    "description": "Explain any topic to a class of AI students. Their questions show what you really know.",
+    "description": "Practise conversations out loud with AI, from customer calls to job interviews.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -163,7 +162,7 @@ class Workspace extends ChangeNotifier {
       if (code.text.trim().isNotEmpty) 'code': cap(code.text),
       if (code.text.trim().isNotEmpty) 'language': language,
       if (notes.text.trim().isNotEmpty) 'notes': cap(notes.text),
-      if (png != null) 'sketch': png,
+      'sketch': ?png,
     };
   }
 
